@@ -1,0 +1,11 @@
+command
+show interfaces
+show interfaces brief
+show lag brief
+show lldp neighbors detail
+show metro
+show monitor actual
+show running-config interface
+show running-config vlan
+show span
+show topo

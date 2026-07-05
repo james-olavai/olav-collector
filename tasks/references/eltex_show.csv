@@ -1,0 +1,9 @@
+command
+interface
+interfaces description
+interfaces status
+interfaces switchport
+ip interface
+system
+system id
+vlan

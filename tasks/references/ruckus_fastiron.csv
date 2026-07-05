@@ -1,0 +1,8 @@
+command
+show arp
+show interfaces
+show interfaces brief
+show mac-address
+show media validation
+show version
+show vlan

@@ -1,0 +1,14 @@
+command
+show chassis
+show interfaces alias
+show interfaces ethernet
+show interfaces port
+show interfaces status
+show linkagg alias
+show linkagg port
+show lldp remote-system
+show mac-address-table
+show port-security
+show system
+show vlan
+show vlan port

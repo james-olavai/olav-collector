@@ -1,0 +1,7 @@
+hostname,ip,platform,role,site,environment,port,username,password,secret
+lab-101,192.168.100.101,juniper_junos,lab,clab,lab,,,,
+lab-102,192.168.100.102,cisco_ios,lab,clab,lab,,,,
+lab-103,192.168.100.103,cisco_ios,lab,clab,lab,,,,
+lab-104,192.168.100.104,cisco_ios,lab,clab,lab,,,,
+lab-105,192.168.100.105,cisco_ios,lab,clab,lab,,,,
+lab-106,192.168.100.106,cisco_ios,lab,clab,lab,,,,

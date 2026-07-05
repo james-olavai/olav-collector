@@ -1,0 +1,36 @@
+command
+display board
+display board serial-number
+display cpu
+display location
+display location aaaa-aaaa-aaaa ont
+display mac-address
+display mac-address ont 0 1 2 0
+display mem
+display ont autofind
+display ont capability all
+display ont gemport 0 ontid 0
+display ont info 0 1
+display ont info 0 1 2
+display ont info description
+display ont info summary ont
+display ont info summary sn
+display ont optical-info 0 all
+display ont port state 0 1 eth-port
+display ont port vlan 0 1 byport eth 0
+display ont port vlan 0 1 byvlan 0
+display ont snmp-profile 0 all
+display ont version summary 0
+display ont wan-info 0 1 2 0
+display ont wlan-info 0 1 2 0
+display ont wlan-status 0 1
+display ont-lineprofile gpon all
+display ont-srvprofile gpon all
+display port info
+display service-port all
+display sysman service state
+display sysuptime
+display temperature
+display version
+ont add
+port vlan

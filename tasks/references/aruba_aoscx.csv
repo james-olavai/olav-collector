@@ -1,0 +1,15 @@
+command
+show aaa authentication port-access interface all client-status
+show arp all-vrfs
+show bfd all-vrfs
+show bgp all all-vrfs summary
+show bgp all-vrfs all summary
+show interface
+show interface dom detail
+show ip route all-vrfs
+show lldp neighbors-info detail
+show mac-address-table
+show ntp associations
+show system
+show vlan
+show vsf detail

@@ -1,0 +1,13 @@
+command
+fw stat
+show arp dynamic all
+show asset all
+show dns
+show domainname
+show interfaces all
+show ipv6 route
+show lom
+show ntp servers
+show route
+show version all
+show virtual-system all

@@ -1,0 +1,44 @@
+command
+dir
+ping
+show access-list
+show access-list brief
+show arp
+show asp drop
+show asp table vpn-context detail
+show bgp summary
+show cpu usage detailed
+show crypto ikev1 sa detail
+show crypto ipsec sa
+show failover
+show interface
+show interface detail
+show interface ip brief
+show inventory
+show license all
+show logging
+show module
+show module details
+show module status
+show name
+show nat
+show object-group network
+show ospf interface brief
+show ospf neighbor
+show port-channel summary
+show resource usage
+show route
+show running-config access-group
+show running-config all crypto map
+show running-config crypto ikev1
+show running-config crypto map
+show running-config ipsec
+show running-config object network
+show running-config object service
+show running-config object-group service
+show running-config tunnel-group
+show version
+show vpn-sessiondb
+show vpn-sessiondb anyconnect
+show vpn-sessiondb detail l2l
+show xlate

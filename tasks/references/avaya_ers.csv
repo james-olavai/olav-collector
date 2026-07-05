@@ -1,0 +1,8 @@
+command
+show interface name
+show logging config
+show mac-address-table
+show mlt
+show mlt all-members
+show sys-info
+show vlan

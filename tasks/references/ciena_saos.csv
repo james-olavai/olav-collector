@@ -1,0 +1,13 @@
+command
+chassis show temperature
+lldp show neighbors
+port show
+port show ethernet-config
+port show network-config
+port show status
+port xcvr show
+rstp show
+software show
+ssh server show key
+traffic-profiling standard-profile show
+vlan show

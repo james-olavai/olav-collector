@@ -1,0 +1,11 @@
+command
+show arp
+show dhcp leases
+show dhcpv6 server leases
+show interfaces
+show interfaces ethernet physical
+show ip route
+show ipv6 neighbors
+show ipv6 route
+show nat rules
+show version

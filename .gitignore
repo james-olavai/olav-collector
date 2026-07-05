@@ -1,0 +1,11 @@
+# Live credentials — copy credentials.env.example instead
+credentials.env
+# Collection runtime artifacts
+output/
+# Vendored offline wheels — run `make wheels` / scripts/download_wheels.*
+wheels/
+__pycache__/
+*.pyc
+.pytest_cache/
+# pip redirect accidents
+=*

@@ -1,0 +1,29 @@
+command
+ssh show 802.11a
+ssh show 802.11a cleanair config
+ssh show advanced 802.11a channel
+ssh show ap config general
+ssh show ap image all
+ssh show ap summary
+ssh show band-select
+ssh show boot
+ssh show cdp neighbors detail
+ssh show client detail
+ssh show exclusionlist
+ssh show flexconnect group summary
+ssh show interface detailed id
+ssh show interface group summary
+ssh show interface summary
+ssh show inventory
+ssh show mobility anchor
+ssh show mobility sum
+ssh show port summary
+ssh show radius summary
+ssh show redundancy detail
+ssh show redundancy summary
+ssh show rf-profile summary
+ssh show stats port summary
+ssh show sysinfo
+ssh show tacacs summary
+ssh show time
+ssh show wlan sum

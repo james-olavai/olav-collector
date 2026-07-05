@@ -1,0 +1,11 @@
+command
+show interfaces description
+show interfaces status
+show interfaces switchport
+show ip interface
+show lldp neighbors
+show mac address-table
+show system
+show system id
+show version
+show vlan

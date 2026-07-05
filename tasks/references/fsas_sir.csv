@@ -1,0 +1,6 @@
+command
+show ether
+show ip ospf neighbor
+show ip route
+show system information
+show vlan

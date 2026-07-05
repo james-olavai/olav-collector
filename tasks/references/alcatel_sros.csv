@@ -1,0 +1,27 @@
+command
+oam mac-ping
+ping
+show lag
+show lag port
+show port
+show port description
+show router bgp routes vpn-ipv4
+show router bgp summary family
+show router interface
+show router isis adjacency
+show router isis interface
+show router ldp interface
+show router mpls interface
+show router mpls lsp
+show router ospf interface
+show router pim interface
+show router rsvp interface
+show service id 0 sap
+show service id base
+show service id interface
+show service sap-using
+show service sdp
+show service sdp-using
+show service service-name-using
+show service service-using
+show system cpu

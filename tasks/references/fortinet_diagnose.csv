@@ -1,0 +1,3 @@
+command
+lldprx port neighbor details port-name
+sys top

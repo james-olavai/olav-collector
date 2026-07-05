@@ -1,0 +1,12 @@
+command
+hardware nic
+hardware nic nic-name
+router info bgp neighbors
+router info bgp summary
+router info ospf status
+router info routing-table all
+system arp
+system ha status
+system interface
+system interface physical
+system status

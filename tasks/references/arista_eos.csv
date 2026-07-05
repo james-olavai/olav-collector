@@ -1,0 +1,50 @@
+command
+bash df -h
+dir
+show boot-config
+show clock
+show environment cooling
+show environment power
+show environment temperature
+show hostname
+show interfaces
+show interfaces description
+show interfaces status
+show interfaces transceiver
+show interfaces transceiver detail
+show interfaces transceiver hardware
+show inventory
+show ip access-lists
+show ip arp
+show ip bgp
+show ip bgp detail
+show ip bgp summary
+show ip helper-address
+show ip interface brief
+show ip mroute vrf all detail
+show ip ospf database
+show ip ospf interface brief
+show ip ospf neighbor
+show ip ospf summary
+show ip route
+show ipv6 bgp summary
+show isis neighbors
+show lldp neighbors
+show lldp neighbors detail
+show mac address-table
+show mac security interface
+show mac security mka counters
+show mac security participants detail
+show mlag
+show module
+show pim ipv4 interface
+show pim ipv4 neighbor
+show port-channel summary
+show processes top once
+show reload cause
+show snmp community
+show version
+show vlan
+show vrf
+show running-config
+show startup-config

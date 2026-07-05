@@ -1,0 +1,24 @@
+command
+show arp no-resolve
+show bgp summary
+show chassis cluster interfaces
+show chassis cluster status
+show chassis firmware
+show chassis hardware
+show ethernet-switching interfaces
+show ethernet-switching table
+show interfaces
+show isis adjacency
+show lacp interfaces
+show lldp neighbors
+show ospf neighbor
+show route summary
+show rsvp interface
+show system configuration database usage
+show system processes brief
+show system processes summary
+show system uptime
+show version
+show vlans
+show configuration
+show configuration | display set

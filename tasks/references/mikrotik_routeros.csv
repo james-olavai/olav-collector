@@ -1,0 +1,47 @@
+command
+interface bonding print detail
+interface bridge host print terse without-paging
+interface ethernet monitor name once
+interface ethernet poe print without-paging
+interface ethernet print
+interface print brief
+interface print detail
+interface print terse without-paging
+interface vlan print detail
+interface wireguard peers print terse without-paging
+interface wireguard print terse without-paging
+ip address export verbose
+ip address print
+ip arp print
+ip arp print terse without-paging
+ip arp print without-paging
+ip dhcp-server lease print
+ip dhcp-server lease print terse without-paging
+ip dhcp-server lease print without-paging
+ip dns cache print terse without-paging
+ip firewall address-list print terse
+ip firewall connection print terse without-paging
+ip firewall filter print all without-paging
+ip firewall nat print all without-paging
+ip hotspot ip-binding print terse without-paging
+ip neighbor print detail
+ip route print detail
+ip route print terse
+ip route print terse without-paging
+ipv6 neighbor print without-paging
+log print detail without-paging
+ping
+routing bgp peer print status
+routing bgp peer print status without-paging
+routing ospf interface print terse
+routing ospf neighbor print
+routing ospf neighbor print terse without-paging
+snmp community print without-paging
+system clock print
+system identity print
+system resource print
+system routerboard print
+tool profile
+tool speed-test address
+user active print
+user print

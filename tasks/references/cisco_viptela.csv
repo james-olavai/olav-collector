@@ -1,0 +1,5 @@
+command
+show arp
+show control connections
+show interface
+show omp peers

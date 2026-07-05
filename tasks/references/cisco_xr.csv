@@ -1,0 +1,66 @@
+command
+admin show controller fabric health
+admin show environment fan
+admin show environment power
+admin show inventory
+admin show platform
+admin show vm
+dir
+ping
+show arp
+show asic-errors all location
+show bfd sessions
+show bgp
+show bgp instance all summary
+show bgp neighbors
+show bgp vrf all ipv4 unicast summary
+show bgp vrf all neighbors advertised-routes
+show cdp neighbors detail
+show cef drops location
+show configuration commit list
+show controller fabric plane all
+show controllers HundredGigabitEthernet
+show controllers all phy
+show controllers fabric fia drops egress location
+show controllers fabric fia drops ingress location
+show controllers fabric fia errors egress location
+show controllers fabric fia errors ingress location
+show controllers hundredgige all
+show dhcp ipv4 proxy binding
+show drops np all
+show eigrp neighbors
+show hsrp
+show install active
+show interface brief
+show interfaces
+show interfaces description
+show interfaces summary
+show ip bgp summary
+show ip interface brief
+show ip route
+show ipv4 interface
+show ipv4 vrf all interface brief
+show ipv6 neighbors
+show isis neighbors
+show l2vpn mac-learning mac all location
+show lldp neighbors
+show lldp neighbors detail
+show lpts pifib hardware police location
+show mpls ldp neighbor brief
+show ospf neighbor
+show ospf vrf all interface brief
+show ospf vrf all neighbor
+show pim ipv4 group-map
+show pim ipv4 interface
+show pim ipv4 neighbor
+show pim neighbor
+show platform summary location all
+show processes cpu
+show redundancy summary
+show rsvp neighbors
+show running-config hostname
+show version
+show version brief
+show vrf all detail
+show running-config
+show running-config formal
