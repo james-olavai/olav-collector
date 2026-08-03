@@ -1,0 +1,524 @@
+#!/usr/bin/env python3
+"""OLAV offline collector — SSH network device collection to portable bundle.
+
+Standalone script: zero OLAV dependency.  Requires only:
+    pip install netmiko pyyaml
+
+Reads:
+  --inventory     CSV of devices (hostname,ip,platform,role,site,environment,port,username,password,secret)
+  --commands-dir  active directory of per-platform CSVs (blacklist.csv lives at project root)
+  --credentials   .env file for DEFAULT_USERNAME / DEFAULT_PASSWORD / DEFAULT_SECRET / DEFAULT_PORT
+                  (environment variables of the same names take precedence)
+
+Produces a §3-compliant bundle in --output-dir:
+  <output-dir>/
+  ├── manifest.yaml
+  └── devices/
+      └── <hostname>/
+          ├── _meta.yaml
+          └── <safe_cmd>.txt   (# command: ... header + raw output)
+
+Usage:
+  python collect.py --task tvt
+  python collect.py --task post_task --timeout 900
+  python collect.py --list-tasks
+"""
+from __future__ import annotations
+
+import argparse
+import atexit
+import csv
+import hashlib
+import logging
+import os
+import re
+import sys
+import time
+import uuid
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from datetime import datetime, timezone
+from pathlib import Path
+
+import yaml
+
+UTC = timezone.utc
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s %(levelname)-7s %(message)s",
+    datefmt="%H:%M:%S",
+)
+log = logging.getLogger("collector")
+
+# ── Module-level constants ───────────────────────────────────────────────────
+
+# Order matters: longer prefixes must come first so startswith() prefers
+# the more specific match (e.g. "huaweicloud" before "huawei" if added later).
+_VENDOR_PREFIXES = sorted([
+    ("cisco",    "cisco"),    ("arista",   "arista"),  ("juniper",  "juniper"),
+    ("huawei",   "huawei"),   ("paloalto", "paloalto"),("fortinet", "fortinet"),
+    ("aruba",    "aruba"),    ("nokia",    "nokia"),   ("brocade",  "brocade"),
+    ("extreme",  "extreme"),  ("checkpoint","checkpoint"),
+    ("ubiquiti", "ubiquiti"), ("mikrotik", "mikrotik"),("vyatta",   "vyatta"),
+    ("alcatel",  "alcatel"),  ("linux",    "linux"),
+    ("dell",     "dell"),     ("zte",      "zte"),     ("hp",       "hp"),
+], key=lambda x: -len(x[0]))
+
+_PLATFORM_TO_NETMIKO = {
+    "cisco_ios":        "cisco_ios",
+    "cisco_nxos":       "cisco_nxos",
+    "cisco_xr":         "cisco_xr",
+    "cisco_asa":        "cisco_asa",
+    "cisco_xe":         "cisco_xe",
+    "arista_eos":       "arista_eos",
+    "juniper_junos":    "juniper_junos",
+    "huawei_vrp":       "huawei_vrp",
+    "paloalto_panos":   "paloalto_panos",
+    "fortinet_fortios": "fortinet",
+    "linux":            "linux",
+}
+
+COLLECTOR_NAME    = "olav-collector"
+COLLECTOR_VERSION = "0.2.0"
+
+
+# ── CSV loaders ──────────────────────────────────────────────────────────────
+
+def load_credentials(env_path: Path | None) -> dict[str, str]:
+    """Load defaults from .env file; environment variables override file values."""
+    creds: dict[str, str] = {}
+    if env_path and env_path.exists():
+        for line in env_path.read_text().splitlines():
+            line = line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            k, _, v = line.partition("=")
+            creds[k.strip()] = v.strip()
+    # Environment wins
+    for key in ("DEFAULT_USERNAME", "DEFAULT_PASSWORD", "DEFAULT_SECRET", "DEFAULT_PORT"):
+        if os.environ.get(key):
+            creds[key] = os.environ[key]
+    return creds
+
+
+def load_hosts(csv_path: Path, creds: dict[str, str]) -> list[dict]:
+    """Parse hosts.csv into a list of host dicts with resolved credentials."""
+    required = {"hostname", "ip", "platform"}
+    hosts = []
+    with csv_path.open(newline="") as f:
+        for row in csv.DictReader(f):
+            missing = required - set(row.keys())
+            if missing:
+                raise ValueError(f"hosts.csv missing columns: {missing}")
+            hostname = row["hostname"].strip()
+            if not hostname or hostname.startswith("#"):
+                continue
+            hosts.append({
+                "hostname":    hostname,
+                "ip":          row.get("ip", "").strip() or hostname,
+                "platform":    row.get("platform", "").strip().lower(),
+                "role":        row.get("role", "").strip(),
+                "site":        row.get("site", "").strip(),
+                "environment": row.get("environment", "").strip(),
+                "port":        int(row.get("port", "") or creds.get("DEFAULT_PORT", "22")),
+                "username":    (row.get("username", "") or "").strip() or creds.get("DEFAULT_USERNAME", ""),
+                "password":    (row.get("password", "") or "").strip() or creds.get("DEFAULT_PASSWORD", ""),
+                "secret":      (row.get("secret",   "") or "").strip() or creds.get("DEFAULT_SECRET", ""),
+            })
+    return hosts
+
+
+def load_blacklist(bl_path: Path) -> list[tuple[str, str]]:
+    """Return list of (platform_filter, command_prefix_lowercase) tuples."""
+    rules: list[tuple[str, str]] = []
+    if not bl_path.exists():
+        return rules
+    with bl_path.open(newline="") as f:
+        for row in csv.DictReader(f):
+            platform = row.get("platform", "").strip()
+            cmd = row.get("command", "").strip().lower()
+            if cmd:
+                rules.append((platform, cmd))
+    return rules
+
+
+def is_blacklisted(cmd: str, platform: str, rules: list[tuple[str, str]]) -> tuple[bool, str]:
+    """Prefix-match: a rule `clear ip route` blocks `clear ip route 1.1.1.1`.
+
+    A rule blocks the command when:
+      - platform filter is "" or "*" or matches the host platform, AND
+      - cmd_lower starts with rule_cmd followed by end-of-string or whitespace.
+    """
+    cl = cmd.strip().lower()
+    for plat, rule_cmd in rules:
+        if plat not in ("", "*", platform):
+            continue
+        if cl == rule_cmd or cl.startswith(rule_cmd + " "):
+            return True, rule_cmd
+    return False, ""
+
+
+def load_commands(commands_dir: Path, platform: str,
+                  blacklist: list[tuple[str, str]]) -> list[str]:
+    """Return command list for a platform, filtered by blacklist."""
+    csv_path = commands_dir / f"{platform}.csv"
+    if not csv_path.exists():
+        return []
+
+    commands: list[str] = []
+    with csv_path.open(newline="") as f:
+        for row in csv.DictReader(f):
+            cmd = row.get("command", "").strip()
+            if not cmd:
+                continue
+            blocked, rule = is_blacklisted(cmd, platform, blacklist)
+            if blocked:
+                log.debug("blacklist: %r blocked by rule %r", cmd, rule)
+                continue
+            commands.append(cmd)
+    return commands
+
+
+# ── SSH collection ───────────────────────────────────────────────────────────
+
+def _vendor_from_platform(platform: str) -> str:
+    for prefix, vendor in _VENDOR_PREFIXES:
+        if platform.startswith(prefix):
+            return vendor
+    return platform.split("_")[0]
+
+
+def _safe_name(cmd: str, existing: set[str]) -> str:
+    """Convert command to a unique filename within `existing`."""
+    base = re.sub(r"[^a-zA-Z0-9_-]", "_", cmd)[:60] or "cmd"
+    name = base
+    n = 1
+    while name in existing:
+        n += 1
+        suffix = f"__{n}"
+        name = base[: 60 - len(suffix)] + suffix
+    existing.add(name)
+    return name
+
+
+def _write_command_file(device_dir: Path, command: str, raw_output: str,
+                        collected_at: str, used_names: set[str]) -> Path:
+    name = _safe_name(command, used_names)
+    path = device_dir / f"{name}.txt"
+    header = (
+        f"# command: {command}\n"
+        f"# collected_at: {collected_at}\n"
+        f"# pre_scrubbed: false\n"
+        "\n"
+    )
+    path.write_text(header + raw_output, encoding="utf-8")
+    return path
+
+
+def _connect_with_retry(device_type: str, host: dict, timeout: int, retries: int):
+    from netmiko import ConnectHandler  # type: ignore[import]
+    last_exc: Exception | None = None
+    kwargs = dict(
+        device_type=device_type,
+        host=host["ip"],
+        port=host["port"],
+        username=host["username"],
+        password=host["password"],
+        timeout=timeout,
+        session_timeout=timeout,
+    )
+    if host.get("secret"):
+        kwargs["secret"] = host["secret"]
+    for attempt in range(1, retries + 1):
+        try:
+            return ConnectHandler(**kwargs)
+        except Exception as exc:
+            last_exc = exc
+            if attempt < retries:
+                log.warning("%-14s  connect attempt %d/%d failed: %s",
+                            host["hostname"], attempt, retries, exc)
+                time.sleep(min(2 ** attempt, 10))
+    raise last_exc  # type: ignore[misc]
+
+
+def collect_device(host: dict, commands: list[str], output_dir: Path,
+                   collected_at: str, timeout: int = 30, retries: int = 2) -> dict:
+    """SSH to one device, run all commands, write output files."""
+    try:
+        import netmiko  # noqa: F401
+    except ImportError:
+        raise RuntimeError("netmiko not installed — run: pip install netmiko")
+
+    hostname = host["hostname"]
+    device_dir = output_dir / "devices" / hostname
+    device_dir.mkdir(parents=True, exist_ok=True)
+
+    platform = host["platform"]
+    vendor = _vendor_from_platform(platform)
+
+    meta = {
+        "hostname":    hostname,
+        "platform":    platform,
+        "vendor":      vendor,
+        "mgmt_ip":     host["ip"],
+        "role":        host["role"],
+        "site":        host["site"],
+        "environment": host["environment"],
+        "collected_at": collected_at,
+    }
+    (device_dir / "_meta.yaml").write_text(yaml.dump(meta, default_flow_style=False))
+
+    summary = {"hostname": hostname, "ok": 0, "failed": 0, "errors": []}
+    device_type = _PLATFORM_TO_NETMIKO.get(platform, platform)
+
+    try:
+        conn = _connect_with_retry(device_type, host, timeout, retries)
+    except Exception as exc:
+        summary["errors"].append(f"connect: {exc}")
+        summary["failed"] = len(commands)
+        log.error("%-14s  connect failed (after retries): %s", hostname, exc)
+        return summary
+
+    # Enter enable mode if secret was provided
+    if host.get("secret"):
+        try:
+            conn.enable()
+        except Exception as exc:
+            log.warning("%-14s  enable() failed: %s", hostname, exc)
+
+    used_names: set[str] = set()
+    try:
+        for cmd in commands:
+            try:
+                output = conn.send_command(cmd, read_timeout=timeout)
+                _write_command_file(device_dir, cmd, output, collected_at, used_names)
+                summary["ok"] += 1
+            except Exception as exc:
+                summary["failed"] += 1
+                summary["errors"].append(f"{cmd}: {exc}")
+                log.debug("%-14s  cmd %r failed: %s", hostname, cmd, exc)
+    finally:
+        try:
+            conn.disconnect()
+        except Exception:
+            pass
+
+    return summary
+
+
+# ── Manifest ─────────────────────────────────────────────────────────────────
+
+def _sha256_dir(path: Path) -> str:
+    h = hashlib.sha256()
+    devices_dir = path / "devices"
+    if devices_dir.is_dir():
+        for host_dir in sorted(d for d in devices_dir.iterdir() if d.is_dir()):
+            for cmd_file in sorted(f for f in host_dir.iterdir()
+                                   if f.is_file() and f.suffix == ".txt"):
+                h.update(cmd_file.read_bytes())
+    return h.hexdigest()
+
+
+def write_manifest(output_dir: Path, results: list[dict], collected_at: str,
+                   bundle_id: str) -> dict:
+    hosts_ok   = [r["hostname"] for r in results if r["ok"] > 0]
+    hosts_fail = [r["hostname"] for r in results if r["ok"] == 0]
+    manifest = {
+        "schema_version":  1,
+        "bundle_id":       bundle_id,
+        "workspace_id":    f"collected_{collected_at.replace(':', '').replace('-', '')[:15]}",
+        "collected_at":    collected_at,
+        "collector": {
+            "name":       COLLECTOR_NAME,
+            "version":    COLLECTOR_VERSION,
+            "invocation": " ".join(sys.argv),
+        },
+        "hosts_collected": len(hosts_ok),
+        "hosts_failed":    len(hosts_fail),
+        "redaction":       {"pre_scrubbed": False},
+        "content_sha256":  _sha256_dir(output_dir),
+    }
+    (output_dir / "manifest.yaml").write_text(
+        yaml.dump(manifest, default_flow_style=False, sort_keys=True)
+    )
+    return manifest
+
+
+# ── Task discovery ───────────────────────────────────────────────────────────
+
+def list_tasks(tasks_root: Path = Path("tasks")) -> list[str]:
+    if not tasks_root.is_dir():
+        return []
+    names = []
+    for child in sorted(tasks_root.iterdir()):
+        if not child.is_dir() or child.name == "references":
+            continue
+        if (child / "hosts.csv").exists():
+            names.append(child.name)
+    return names
+
+
+# ── Main ─────────────────────────────────────────────────────────────────────
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        description="Collect CLI output from network devices into an OLAV portable bundle",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    parser.add_argument("-t", "--task",
+        help="Task profile name - loads tasks/<name>/hosts.csv + tasks/<name>/<platform>.csv")
+    parser.add_argument("-l", "--list-tasks", action="store_true",
+        help="List task profiles under tasks/ and exit")
+    parser.add_argument("-i", "--inventory", default=None,
+        help="CSV inventory file (default: tasks/<task>/hosts.csv if --task set, else tasks/hosts.csv)")
+    parser.add_argument("-c", "--commands-dir", default=None,
+        help="Command directory containing <platform>.csv (default: tasks/<task>/ or tasks/)")
+    parser.add_argument("--credentials", default="credentials.env",
+        help="Credentials .env file (default: credentials.env)")
+    parser.add_argument("-o", "--output-dir",
+        help="Bundle output directory (default: output/<task>/YYYY-MM-DD/HHMMSS)")
+    parser.add_argument("-p", "--platforms",
+        help="Comma-separated platforms to collect (default: all in inventory)")
+    parser.add_argument("-H", "--hosts",
+        help="Comma-separated hostnames to collect (default: all)")
+    parser.add_argument("-w", "--workers", type=int, default=10,
+        help="Parallel SSH workers (default: 10)")
+    parser.add_argument("-T", "--timeout", type=int, default=30,
+        help="Per-command SSH timeout in seconds (default: 30)")
+    parser.add_argument("-r", "--retries", type=int, default=2,
+        help="SSH connect retries on failure (default: 2)")
+    parser.add_argument("-n", "--dry-run", action="store_true",
+        help="Resolve inventory + commands but do not SSH (no-op preview)")
+    args = parser.parse_args(argv)
+
+    if args.list_tasks:
+        tasks = list_tasks()
+        if not tasks:
+            log.info("No tasks found under tasks/ (need tasks/<name>/hosts.csv)")
+            return 0
+        log.info("Available tasks:")
+        for t in tasks:
+            log.info("  %s", t)
+        return 0
+
+    if args.task:
+        task_dir = Path("tasks") / args.task
+        inv_path = Path(args.inventory)    if args.inventory    else task_dir / "hosts.csv"
+        cmds_dir = Path(args.commands_dir) if args.commands_dir else task_dir
+    else:
+        inv_path = Path(args.inventory    or "tasks/hosts.csv")
+        cmds_dir = Path(args.commands_dir or "tasks/")
+    creds_path = Path(args.credentials)
+
+    if not inv_path.exists():
+        log.error("Inventory not found: %s", inv_path)
+        return 1
+    if not cmds_dir.is_dir():
+        log.error("Commands directory not found: %s", cmds_dir)
+        return 1
+
+    now = datetime.now(UTC)
+    collected_at = now.strftime("%Y-%m-%dT%H:%M:%SZ")
+    date_str = now.strftime("%Y-%m-%d")
+    time_str = now.strftime("%H%M%S")
+
+    if args.output_dir:
+        out_dir = Path(args.output_dir)
+    else:
+        base = Path("output") / args.task if args.task else Path("output")
+        out_dir = base / date_str / time_str
+        # Avoid collision if two runs start in same second
+        suffix = 1
+        while out_dir.exists():
+            suffix += 1
+            out_dir = base / date_str / f"{time_str}_{suffix}"
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    creds = load_credentials(creds_path)
+    all_hosts = load_hosts(inv_path, creds)
+
+    platform_filter = {p.strip().lower() for p in args.platforms.split(",")} if args.platforms else None
+    host_filter     = {h.strip()         for h in args.hosts.split(",")}     if args.hosts     else None
+
+    hosts = [h for h in all_hosts
+             if (platform_filter is None or h["platform"] in platform_filter)
+             and (host_filter is None or h["hostname"] in host_filter)]
+
+    if not hosts:
+        log.error("No hosts matched filters — check --platforms / --hosts")
+        return 1
+
+    log.info("Inventory: %d/%d devices selected", len(hosts), len(all_hosts))
+
+    # Fail fast: every selected platform must have a command CSV
+    blacklist = load_blacklist(Path("blacklist.csv"))
+    needed = sorted({h["platform"] for h in hosts})
+    missing = [p for p in needed if not (cmds_dir / f"{p}.csv").exists()]
+    if missing:
+        log.error("Missing command file(s) in %s: %s", cmds_dir, ", ".join(missing))
+        return 1
+
+    cmd_cache: dict[str, list[str]] = {}
+    for h in hosts:
+        p = h["platform"]
+        if p not in cmd_cache:
+            cmd_cache[p] = load_commands(cmds_dir, p, blacklist)
+        h["_commands"] = cmd_cache[p]
+
+    if args.dry_run:
+        log.info("Dry run — no SSH connections made")
+        for h in hosts:
+            log.info("  %-14s  platform=%-20s  commands=%d  secret=%s",
+                     h["hostname"], h["platform"], len(h["_commands"]),
+                     "yes" if h.get("secret") else "no")
+        return 0
+
+    # ── Collect ──────────────────────────────────────────────────────────────
+    log.info("Starting collection → %s  (workers=%d)", out_dir, args.workers)
+    results: list[dict] = []
+    bundle_id = str(uuid.uuid4())
+
+    # Always write a manifest on exit, even if interrupted
+    def _finalize():
+        try:
+            write_manifest(out_dir, results, collected_at, bundle_id)
+        except Exception as exc:
+            log.error("manifest write failed: %s", exc)
+    atexit.register(_finalize)
+
+    with ThreadPoolExecutor(max_workers=args.workers) as pool:
+        futures = {
+            pool.submit(collect_device, h, h["_commands"], out_dir,
+                        collected_at, args.timeout, args.retries): h["hostname"]
+            for h in hosts
+        }
+        for fut in as_completed(futures):
+            hostname = futures[fut]
+            try:
+                r = fut.result()
+                results.append(r)
+                status = "ok" if not r["errors"] else "partial"
+                log.info("  %-14s  ok=%d  failed=%d  [%s]",
+                         hostname, r["ok"], r["failed"], status)
+            except Exception as exc:
+                log.error("  %-14s  EXCEPTION: %s", hostname, exc)
+                results.append({"hostname": hostname, "ok": 0, "failed": -1, "errors": [str(exc)]})
+
+    # ── Summary ──────────────────────────────────────────────────────────────
+    total_ok     = sum(r["ok"]     for r in results)
+    total_failed = sum(r["failed"] for r in results)
+    collected = [r["hostname"] for r in results if r["ok"] > 0]
+    log.info("Collection complete")
+    log.info("  Bundle:    %s", out_dir)
+    log.info("  Bundle ID: %s", bundle_id)
+    log.info("  Hosts:     %d collected  %d skipped", len(collected), len(hosts) - len(collected))
+    log.info("  Commands:  %d ok  %d failed", total_ok, total_failed)
+    log.info("")
+    log.info("To ingest into OLAV:")
+    log.info("  olav --agent netops 'ingest bundle at %s'", out_dir)
+
+    return 0 if total_failed == 0 else 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

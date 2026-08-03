@@ -1,0 +1,85 @@
+command
+dir
+show access-lists
+show bfd neighbors
+show bgp vrf all ipv4 unicast detail
+show bgp vrf all ipv4 unicast neighbors routes
+show cdp neighbors
+show cdp neighbors detail
+show clock
+show configuration session summary
+show cts interface all
+show cts interface brief
+show environment
+show environment temperature
+show fabricpath route
+show feature
+show fex
+show fex id
+show flogi database
+show forwarding adjacency
+show forwarding ipv4 route
+show hardware internal bigsur all-ports detail
+show hostname
+show hsrp all
+show interface
+show interface breakout
+show interface brief
+show interface capabilities
+show interface description
+show interface snmp-ifindex
+show interface status
+show interface status err-disabled
+show interface switchport
+show interface transceiver
+show interface transceiver details
+show inventory
+show ip adjacency
+show ip arp
+show ip arp detail
+show ip arp detail vrf all
+show ip bgp
+show ip bgp neighbors
+show ip bgp summary
+show ip bgp summary vrf
+show ip community-list
+show ip dhcp relay address
+show ip dhcp snooping statistics
+show ip eigrp neighbors
+show ip interface
+show ip interface brief
+show ip interface vrf all
+show ip mroutes vrf all
+show ip msdp summary vrf all
+show ip ospf database
+show ip ospf interface brief
+show ip ospf neighbor
+show ip pim group-range vrf all
+show ip pim interface brief vrf all
+show ip pim neighbor vrf all
+show ip pim rp vrf all
+show ip route
+show ipv6 interface brief
+show l2rib internal permanently-frozen-list
+show license usage
+show lldp neighbors
+show lldp neighbors detail
+show mac address-table
+show module
+show nve peers
+show nve vni
+show nve vni interface nve 1 detail
+show port-channel summary
+show processes cpu
+show route-map
+show spanning-tree root
+show switching-mode
+show vdc
+show version
+show vlan
+show vpc
+show vrf
+show vrf detail
+show vrf interface
+show running-config
+show startup-config

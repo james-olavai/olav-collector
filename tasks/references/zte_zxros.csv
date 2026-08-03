@@ -1,0 +1,7 @@
+command
+show arp
+show interface
+show interface brief
+show isis adjacency
+show mpls traffic-eng tunnels
+show version

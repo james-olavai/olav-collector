@@ -1,0 +1,12 @@
+command
+show bridge-settings
+show configuration commit changes
+show nic
+show running-config snmp enable
+show running-config snmp group
+show running-config snmp host
+show running-config snmp user
+show running-config system settings
+show running-config system time
+show running-config system upgrade
+show version

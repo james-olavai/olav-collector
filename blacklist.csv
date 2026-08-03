@@ -1,0 +1,39 @@
+platform,command,reason
+cisco_ios,configure terminal,enters config mode
+cisco_ios,conf t,enters config mode
+cisco_ios,configure,enters config mode
+cisco_ios,reload,reboots device
+cisco_ios,reload in,scheduled reboot
+cisco_ios,write erase,erases startup config
+cisco_ios,erase startup-config,erases startup config
+cisco_ios,erase nvram:,erases nvram
+cisco_ios,delete,file deletion
+cisco_ios,format,filesystem format
+cisco_ios,clear counters,destructive clear
+cisco_ios,clear arp,destructive clear
+cisco_ios,clear ip route,destructive clear
+cisco_ios,clear ip bgp,destructive clear
+cisco_ios,clear logging,destructive clear
+cisco_ios,debug all,can hang device
+cisco_ios,debug ip packet,can hang device
+cisco_ios,shutdown,interface down
+cisco_ios,test crash,forces crash
+cisco_ios,setup,enters setup dialog
+juniper_junos,configure,enters config mode
+juniper_junos,configure exclusive,enters config mode
+juniper_junos,configure private,enters config mode
+juniper_junos,edit,enters config mode
+juniper_junos,request system reboot,reboots device
+juniper_junos,request system halt,halts device
+juniper_junos,request system power-off,powers off device
+juniper_junos,request system zeroize,wipes device
+juniper_junos,request system snapshot,disk-intensive
+juniper_junos,clear log,destructive clear
+juniper_junos,clear interfaces statistics,destructive clear
+juniper_junos,clear bgp neighbor,destructive clear
+juniper_junos,clear route,destructive clear
+juniper_junos,file delete,file deletion
+juniper_junos,monitor traffic,can hang session
+juniper_junos,start shell,leaves CLI
+*,reload,reboots device (any platform)
+*,configure,enters config mode (any platform)

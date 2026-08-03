@@ -1,0 +1,5 @@
+command
+-t bios
+-t memory
+-t processor
+-t system

@@ -1,0 +1,27 @@
+command
+display access mode
+display boardItem
+display deviceInfo
+display epon ont info
+display flashlock status
+display inner version
+display lanmac
+display log info
+display macaddress
+display machineItem
+display memory info
+display optic
+display optmode
+display port statistics portid 0
+display portstatistics portnum 0
+display pppoe em result
+display productmac
+display rf config
+display sn
+display swm bootstate
+display swm state
+display sysinfo
+display timeout
+display version
+display wanmac
+display wifi information

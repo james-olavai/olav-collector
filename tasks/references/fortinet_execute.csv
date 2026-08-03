@@ -1,0 +1,7 @@
+command
+date
+dhcp lease-list
+log display
+ping
+time
+traceroute

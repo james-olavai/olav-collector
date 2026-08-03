@@ -1,0 +1,15 @@
+command
+show arp
+show interfaces
+show interfaces brief
+show lag brief
+show lldp neighbors
+show lldp neighbors detail
+show mac-address
+show metro
+show monitor
+show running-config vlan
+show span
+show topo
+show trunk
+show version

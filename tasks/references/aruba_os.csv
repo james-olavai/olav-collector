@@ -1,0 +1,12 @@
+command
+show ap bss-table details
+show ap database
+show ap database long
+show ap radio-database
+show arp
+show hostname
+show inventory
+show ip interface brief
+show ipv6 interface brief
+show version
+show vlan

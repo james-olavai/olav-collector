@@ -1,0 +1,6 @@
+command
+show arp
+show ip interface brief
+show version
+show vlan
+show vlan brief

@@ -1,0 +1,15 @@
+command
+cfg firewall acl get
+cfg intf group get
+cfg ipalias get
+cfg lan get
+cfg lan get --Name name
+cfg lanhosts get
+cfg nat addr map get
+cfg nat get
+cfg snmp get
+cfg static dhcp get
+cfg static route get
+cfg wlan get
+sys atsh
+zycli Ethctl media-type

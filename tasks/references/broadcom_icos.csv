@@ -1,0 +1,6 @@
+command
+show isdp neighbors
+show lldp remote-device all
+show mac-addr-table
+show version
+show vlan brief

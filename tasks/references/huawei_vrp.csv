@@ -1,0 +1,41 @@
+command
+dir
+display acl all
+display ap all
+display arp all
+display arp brief
+display bgp peer
+display device
+display eth-trunk
+display http server
+display interface
+display interface brief
+display interface description
+display ip routing-table verbose
+display ip vpn-instance
+display ip vpn-instance interface
+display ipv6 neighbors
+display isis peer
+display license verbose
+display lldp neighbor
+display mac-address
+display module-information verbose
+display mpls te tunnel
+display nat server
+display ntp status
+display patch-information
+display port vlan
+display service-set all
+display service-set id id
+display sn license
+display snmp-agent community read
+display startup
+display telnet server status
+display temperature
+display traffic-filter applied-record
+display version
+display vlan
+display vlan brief
+virtual-cable-test
+display current-configuration
+display saved-configuration

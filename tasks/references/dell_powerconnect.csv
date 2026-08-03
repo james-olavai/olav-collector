@@ -1,0 +1,4 @@
+command
+show bridge address table
+show interfaces description
+show interfaces status

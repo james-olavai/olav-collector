@@ -1,0 +1,19 @@
+command
+display arp
+display bgp peer ipv4
+display clock
+display counters bound interface
+display device manuinfo
+display interface
+display interface brief
+display ip interface
+display ip routing-table
+display ip vpn-instance
+display ip vpn-instance instance-name
+display link-aggregation member-port
+display link-aggregation verbose
+display lldp neighbor-information list
+display lldp neighbor-information verbose
+display mac-address
+display vlan all
+display vlan brief

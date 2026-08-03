@@ -1,0 +1,4 @@
+command
+show arp
+show interfaces
+show ip bgp summary

@@ -1,0 +1,26 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "olav-collector"
+version = "0.1.0"
+description = "Standalone offline-friendly SSH collector for OLAV — produces portable snapshot bundles for ingest_snapshot"
+readme = "README.md"
+requires-python = ">=3.9"
+authors = [{name = "OLAV Team"}]
+license = {text = "BSL-1.1"}
+keywords = ["network-automation", "ssh", "netmiko", "collector", "olav"]
+dependencies = [
+    "netmiko>=4.0",
+    "pyyaml>=6.0",
+]
+
+[project.scripts]
+olav-collect = "collect:main"
+
+[tool.hatch.build.targets.wheel]
+only-include = ["collect.py"]
+
+[tool.hatch.build.targets.sdist]
+only-include = ["collect.py", "README.md", "pyproject.toml", "LICENSE"]

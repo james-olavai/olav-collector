@@ -1,0 +1,16 @@
+command
+show arp
+show cdp neighbors detail
+show interfaces
+show interfaces brief
+show ip
+show ip route
+show lldp info remote-device
+show lldp info remote-device detail
+show mac-address
+show port-security
+show system
+show tech buffers
+show trunks
+show version
+show vlans

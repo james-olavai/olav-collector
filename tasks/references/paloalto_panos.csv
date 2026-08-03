@@ -1,0 +1,20 @@
+command
+debug swm status
+request license info
+show arp all
+show counter global
+show high-availability all
+show high-availability path-monitoring
+show interface hardware
+show interface logical
+show interface management
+show jobs all
+show mac all
+show routing protocol bgp summary
+show routing resource
+show routing route
+show running nat-policy
+show running security-policy
+show system info
+test security-policy-match
+show config running

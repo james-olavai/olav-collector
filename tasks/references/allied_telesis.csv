@@ -1,0 +1,11 @@
+command
+awplus show arp
+awplus show etherchannel summary
+awplus show interface
+awplus show interface switchport
+awplus show ip route
+awplus show lldp neighbors detail
+awplus show mac address-table
+awplus show static-channel-group
+awplus show system
+awplus show vlan all

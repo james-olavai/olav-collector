@@ -1,0 +1,48 @@
+command
+cat bsa bsaboot.inf
+hostname
+ls
+show cellular-radio context
+show cellular-radio equipment
+show cellular-radio network
+show helpers
+show interfaces
+show ip access-lists
+show ip as-path-access-list
+show ip bgp summary
+show ip interface brief
+show ip prefix-list
+show ip ssh
+show ip vrf brief
+show isdn active
+show isdn led-status
+show isdn status all
+show memory
+show policy-interface output
+show product-info-area
+show reboot counters
+show route-map
+show running-config aaa
+show running-config bind
+show running-config ip dhcp
+show running-config ip route
+show snmp community
+show sntp
+show soft-file info
+show software-image
+show system hardware
+show system secure-crashlog
+show system status
+show tacacs
+show tacacs-server
+show track all
+show transceiver equipment
+show voice dial-peer voice voip all
+show voice mos
+show voice sip-gateway
+show voice voice-port all
+show voice voice-port pri all
+show voice voice-port pri all histo
+show voice voip-call active all
+show voice voip-call any all
+show vrrp interface
