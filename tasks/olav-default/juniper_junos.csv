@@ -1,0 +1,9 @@
+command,concept,source
+show bgp summary,bgp_neighbors,recipe
+show ospf neighbor,ospf_neighbors,recipe
+show version,device_identity,etl
+show chassis hardware,device_identity,etl
+show interfaces terse,interfaces,etl
+show lldp neighbors,topology_l2,etl
+show route summary,routes,etl
+show arp no-resolve,arp,etl

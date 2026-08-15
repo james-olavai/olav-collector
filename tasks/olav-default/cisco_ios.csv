@@ -1,0 +1,14 @@
+command,concept,source
+show bgp summary,bgp_neighbors,recipe
+show ip bgp summary,bgp_neighbors,recipe
+show bgp all summary,bgp_neighbors,recipe
+show ip ospf neighbor,ospf_neighbors,recipe
+show version,device_identity,etl
+show inventory,device_identity,etl
+show ip interface brief,interfaces,etl
+show interfaces,interfaces,etl
+show cdp neighbors,topology_l2,etl
+show cdp neighbors detail,topology_l2,etl
+show lldp neighbors,topology_l2,etl
+show ip route,routes,etl
+show ip arp,arp,etl

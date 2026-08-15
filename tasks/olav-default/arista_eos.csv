@@ -1,0 +1,6 @@
+command,concept,source
+show ip bgp summary,bgp_neighbors,recipe
+show ip ospf neighbor,ospf_neighbors,recipe
+show version,device_identity,etl
+show inventory,device_identity,etl
+show ip interface brief,interfaces,etl
