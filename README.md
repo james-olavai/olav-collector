@@ -12,9 +12,26 @@ that ingests the bundle, where the templates live and where a parser learned
 tomorrow can be run over output collected today (`raw_output_store` keeps the raw
 text, so nothing has to be re-collected).
 
-That is why the default is to collect **everything in the command library**: a
-site visit is the scarce resource, disk is not. What OLAV cannot parse yet is not
-waste — it is the input the learner works from.
+That is also why breadth is cheap: a site visit is the scarce resource, disk is
+not, and what OLAV cannot parse yet is the input the learner works from. So
+`--all-commands` collects the whole library for each platform, and it is the
+default when you have not named a task.
+
+**Two independent choices**, and the flags say which is which:
+
+| | `--task <name>` | `--inventory <file>` | neither |
+|---|---|---|---|
+| **which devices** | `tasks/<name>/hosts.csv` | that file | `tasks/hosts.csv` |
+
+| | the task's own list | `--all-commands` | no task named |
+|---|---|---|---|
+| **which commands** | `tasks/<name>/<platform>.csv` | the whole library | the whole library |
+
+```bash
+python collect.py --task site-a                  # site-a's devices, site-a's commands
+python collect.py --task site-a --all-commands   # site-a's devices, everything
+python collect.py                                # tasks/hosts.csv, everything
+```
 
 ## Installation
 
@@ -62,7 +79,8 @@ python collect.py                        # the sweep
 ```
 
 With no `--task` this collects the whole command library for each device's
-platform. The library lists 145 commands for `cisco_ios` and 23 for
+platform — the same thing `--all-commands` does when you *do* name a task. The
+library lists 145 commands for `cisco_ios` and 23 for
 `juniper_junos`; the plan comes out at **143** and **23** because `ping` and
 `traceroute` are dropped (they open an interactive dialog — see Exclusions). The
 run prints one warning if config bodies are in the plan; `--no-config` drops those
@@ -169,7 +187,7 @@ olav-collector/
 │   ├── hosts.csv.example    # copy to tasks/hosts.csv — the default sweep's device list
 │   ├── references/          # the command library — what the default sweep reads
 │   ├── olav-default/        # generated: the small set OLAV can already parse
-│   └── sample/              # an example task (hosts.csv + <platform>.csv)
+│   └── sample/              # an example task — deliberately narrow, ~8 commands
 └── output/                  # bundles (auto-created)
 ```
 
@@ -218,9 +236,10 @@ library** (69 platforms; the `cisco_ios` file lists 145 commands, of which 143
 survive the filters below). Name a task to collect a narrower set instead:
 
 ```bash
-python collect.py                       # everything in the library
-python collect.py --no-config           # …minus config bodies
-python collect.py --task olav-default   # the small OLAV-derived set
+python collect.py                              # everything in the library
+python collect.py --no-config                  # …minus config bodies
+python collect.py --task olav-default          # the small OLAV-derived set
+python collect.py --task site-a --all-commands # those devices, everything
 ```
 
 `tasks/references/` is a plain command library, seeded once from the
@@ -229,7 +248,10 @@ and it gets collected**, whether anything can parse it yet or not.
 
 ## Exclusions — `exclusions.csv`
 
-Applies to the broad sweep only, not to a task you wrote. Two classes:
+Applies only when the library is the command source — a bare `collect.py` or
+`--all-commands`. A task file you wrote is taken literally: its `ping 8.8.8.8` is
+not the library's bare `ping`, and prefix matching would have taken it too. Two
+classes:
 
 | class | Behaviour | Why |
 |---|---|---|
@@ -263,6 +285,8 @@ Commands to skip during collection. Lives at the project root and applies global
 python collect.py [OPTIONS]
 
   --task            Task profile name (loads tasks/<name>/hosts.csv + tasks/<name>/<platform>.csv)
+  --all-commands    Use the whole tasks/references/ library instead of the task's
+                    own command list  (alias: --all; implied with no --task)
   --list-tasks      List available task profiles under tasks/ and exit
   --inventory       CSV inventory file  (default: tasks/hosts.csv, or
                     tasks/<task>/hosts.csv with --task)

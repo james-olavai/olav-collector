@@ -591,3 +591,101 @@ def test_a_missing_inventory_says_how_to_make_one(tmp_path, monkeypatch, caplog)
     assert "hosts.csv.example" in text, "the remedy does not name the template"
     assert "--inventory" in text, "the alternative is not mentioned"
     assert "hostname,ip,platform" in text, "the required columns are not stated"
+
+
+# ── the two axes: which devices, and how many commands ───────────────────────
+
+def _two_axis_workspace(tmp_path):
+    """A tasks/ tree with two tasks, each with its own narrow command list."""
+    refs = tmp_path / "tasks" / "references"
+    refs.mkdir(parents=True, exist_ok=True)
+    (refs / "cisco_ios.csv").write_text(
+        "command\nshow version\nping\nshow running-config\nshow cdp neighbors\n")
+    for task in ("site-a", "site-b"):
+        d = tmp_path / "tasks" / task
+        d.mkdir(parents=True, exist_ok=True)
+        (d / "hosts.csv").write_text(
+            f"hostname,ip,platform\n{task}-r1,10.0.0.1,cisco_ios\n")
+        (d / "cisco_ios.csv").write_text("command\nshow version\n")
+    (tmp_path / "blacklist.csv").write_text("platform,command,reason\n")
+    (tmp_path / "exclusions.csv").write_text(
+        "platform,command,class,reason\n"
+        "cisco_ios,ping,interactive,dialog\n"
+        "cisco_ios,show running-config,sensitive,secrets\n")
+    return tmp_path
+
+
+def _plan(mod, monkeypatch, tmp_path, argv, ws=None):
+    # `ws` lets a test edit the workspace first: building it inside here rewrote
+    # the very file one test had just changed, and the assertion then failed for a
+    # reason that had nothing to do with the code.
+    monkeypatch.chdir(ws if ws is not None else _two_axis_workspace(tmp_path))
+    monkeypatch.setattr(mod.atexit, "register", lambda f: None)
+    seen = {}
+
+    def fake_collect_device(host, commands, output_dir, collected_at, timeout=30, retries=2):
+        seen.setdefault("hosts", []).append(host["hostname"])
+        seen["commands"] = list(commands)
+        return {"hostname": host["hostname"], "ok": 1, "failed": 0, "errors": []}
+
+    monkeypatch.setattr(mod, "collect_device", fake_collect_device)
+    monkeypatch.setattr(mod, "write_manifest", lambda *a, **k: {"bundle_id": "x"})
+    assert mod.main(argv) == 0
+    return seen
+
+
+def test_task_selects_the_devices_and_its_own_command_list(tmp_path, monkeypatch):
+    mod = load_collect_module()
+    seen = _plan(mod, monkeypatch, tmp_path, ["--task", "site-a"])
+    assert seen["hosts"] == ["site-a-r1"]
+    assert seen["commands"] == ["show version"]
+
+
+def test_all_commands_keeps_the_task_devices_and_widens_the_commands(tmp_path,
+                                                                    monkeypatch):
+    """The sentence someone with several tasks was trying to say.
+
+    Before this, "collect everything" was welded to "no --task", so sweeping one
+    task's devices meant spelling out `--inventory tasks/site-a/hosts.csv` — if you
+    worked out that was possible at all.
+    """
+    mod = load_collect_module()
+    seen = _plan(mod, monkeypatch, tmp_path, ["--task", "site-b", "--all-commands"])
+    assert seen["hosts"] == ["site-b-r1"], "the task must still choose the devices"
+    # Library, minus the interactive class — `sensitive` stays without --no-config.
+    assert seen["commands"] == ["show version", "show running-config",
+                               "show cdp neighbors"]
+
+
+def test_all_is_accepted_as_a_short_form(tmp_path, monkeypatch):
+    mod = load_collect_module()
+    seen = _plan(mod, monkeypatch, tmp_path, ["--task", "site-a", "--all"])
+    assert len(seen["commands"]) == 3
+
+
+def test_a_task_list_is_taken_literally_exclusions_do_not_apply(tmp_path, monkeypatch):
+    """A task file is a human's instruction. Its `ping 8.8.8.8` is not the
+    library's bare `ping`, and prefix matching would have taken it anyway."""
+    mod = load_collect_module()
+    ws = _two_axis_workspace(tmp_path)
+    (ws / "tasks" / "site-a" / "cisco_ios.csv").write_text(
+        "command\nshow version\nping 8.8.8.8\n")
+    seen = _plan(mod, monkeypatch, tmp_path, ["--task", "site-a"], ws=ws)
+    assert "ping 8.8.8.8" in seen["commands"], (
+        "an explicit targeted ping in a task file was dropped by the sweep's rules"
+    )
+
+
+def test_the_missing_command_file_error_offers_all_commands(tmp_path, monkeypatch,
+                                                           caplog):
+    mod = load_collect_module()
+    ws = _two_axis_workspace(tmp_path)
+    (ws / "tasks" / "site-a" / "cisco_ios.csv").unlink()
+    monkeypatch.chdir(ws)
+    with caplog.at_level("ERROR"):
+        rc = mod.main(["--task", "site-a"])
+    assert rc == 1
+    text = "\n".join(r.getMessage() for r in caplog.records)
+    assert "--all-commands" in text, (
+        "a task missing one platform's list should be told the way out"
+    )

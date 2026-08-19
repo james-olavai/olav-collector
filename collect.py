@@ -464,6 +464,10 @@ def main(argv: list[str] | None = None) -> int:
         help="Per-command SSH timeout in seconds (default: 30)")
     parser.add_argument("-r", "--retries", type=int, default=2,
         help="SSH connect retries on failure (default: 2)")
+    parser.add_argument("--all-commands", "--all", action="store_true",
+        dest="all_commands",
+        help="collect every command in tasks/references/ for each platform, even "
+             "when --task names a task with its own narrower list")
     parser.add_argument("--no-config", action="store_true",
         help="drop config-bearing commands (running-config etc.) from the sweep — "
              "their output carries credentials in plaintext until ingest redacts it")
@@ -481,18 +485,32 @@ def main(argv: list[str] | None = None) -> int:
             log.info("  %s", t)
         return 0
 
-    if args.task:
-        task_dir = Path("tasks") / args.task
-        inv_path = Path(args.inventory)    if args.inventory    else task_dir / "hosts.csv"
-        cmds_dir = Path(args.commands_dir) if args.commands_dir else task_dir
+    # Two independent choices, and conflating them was a design error: `--task`
+    # says *which devices*, breadth says *how many commands*. Welding "no --task"
+    # to "collect everything" left someone with several tasks no way to sweep one
+    # of them — they had to spell out `--inventory tasks/<name>/hosts.csv` and
+    # hope. `--task X --all-commands` is the sentence they were trying to say.
+    #
+    #   hosts:     --inventory > --task's hosts.csv > tasks/hosts.csv
+    #   commands:  --commands-dir > --all-commands > --task's dir > the library
+    #
+    # The last fallback keeps a bare `collect.py` sweeping: with no task there is
+    # no per-task command set to prefer, and a site visit is the scarce resource.
+    task_dir = Path("tasks") / args.task if args.task else None
+    if args.inventory:
+        inv_path = Path(args.inventory)
+    elif task_dir is not None:
+        inv_path = task_dir / "hosts.csv"
     else:
-        # No task named: sweep the whole command library. A site visit is the
-        # scarce resource — collecting narrowly means going back for a second
-        # one, while collecting broadly costs minutes and disk. Anything OLAV
-        # cannot parse today still lands in raw_output_store, where a parser
-        # learned later can be run over it without recollecting.
-        inv_path = Path(args.inventory) if args.inventory else DEFAULT_INVENTORY
-        cmds_dir = Path(args.commands_dir or REFERENCES_DIR)
+        inv_path = DEFAULT_INVENTORY
+
+    if args.commands_dir:
+        cmds_dir = Path(args.commands_dir)
+    elif args.all_commands or task_dir is None:
+        cmds_dir = REFERENCES_DIR
+    else:
+        cmds_dir = task_dir
+    sweeping_the_library = cmds_dir.resolve() == REFERENCES_DIR.resolve()
     creds_path = Path(args.credentials)
 
     if not inv_path.exists():
@@ -552,7 +570,11 @@ def main(argv: list[str] | None = None) -> int:
 
     # Fail fast: every selected platform must have a command CSV
     blacklist = load_blacklist(Path("blacklist.csv"))
-    exclusions = load_exclusions(Path("exclusions.csv"))
+    # Only when the library is the source. A task file is a human's explicit
+    # instruction — its `ping 8.8.8.8` is not the library's bare `ping`, and prefix
+    # matching would take it anyway. (The README always said "broad sweep only";
+    # the code applied it to every task until 2026-08-19.)
+    exclusions = load_exclusions(Path("exclusions.csv")) if sweeping_the_library else []
     # `interactive` always: a bare `ping` opens a dialog and the session waits for
     # input until the read timeout, per device, for nothing. `sensitive` only on
     # request — config bodies are most of what a bundle is worth.
@@ -561,6 +583,10 @@ def main(argv: list[str] | None = None) -> int:
     missing = [p for p in needed if not (cmds_dir / f"{p}.csv").exists()]
     if missing:
         log.error("Missing command file(s) in %s: %s", cmds_dir, ", ".join(missing))
+        if not sweeping_the_library:
+            log.error("Add %s.csv to that task, or pass --all-commands to collect "
+                      "every command in tasks/references/ for these platforms",
+                      missing[0])
         return 1
 
     cmd_cache: dict[str, list[str]] = {}
