@@ -61,9 +61,14 @@ python collect.py -i hosts.csv           # the sweep
 ```
 
 With no `--task` this collects the whole command library for each device's
-platform — 143 commands for `cisco_ios`, 23 for `juniper_junos` — minus the
-blacklist and the interactive exclusions. It prints one warning if config bodies
-are in the plan; `--no-config` drops them.
+platform. The library lists 145 commands for `cisco_ios` and 23 for
+`juniper_junos`; the plan comes out at **143** and **23** because `ping` and
+`traceroute` are dropped (they open an interactive dialog — see Exclusions). The
+run prints one warning if config bodies are in the plan; `--no-config` drops those
+too, taking `cisco_ios` to 138.
+
+`--dry-run` prints the per-device count first, which is the cheap way to see what
+a sweep will actually do before it touches anything.
 
 The result is a bundle directory: `output/<date>/<time>/` with `manifest.yaml`
 and one `.txt` per command per device.
@@ -156,18 +161,20 @@ review. Pass every sample you have.
 ```
 olav-collector/
 ├── collect.py
-├── credentials.env          # Default credentials (DEFAULT_USERNAME / DEFAULT_PASSWORD)
-├── blacklist.csv            # Global command blacklist (all tasks)
+├── credentials.env          # DEFAULT_USERNAME / DEFAULT_PASSWORD / DEFAULT_SECRET
+├── blacklist.csv            # never run these — every task, no exceptions
+├── exclusions.csv           # broad sweep only: interactive + sensitive classes
 ├── tasks/
-│   ├── references/          # Command templates (copy to a task dir before use)
-│   ├── tvt/
-│   │   ├── hosts.csv        # Device inventory for this task
-│   │   └── cisco_ios.csv    # Commands for this task
-│   └── post_task/
-│       ├── hosts.csv
-│       └── cisco_ios.csv
-└── output/                  # Collection bundles (auto-created)
+│   ├── references/          # the command library — what the default sweep reads
+│   ├── olav-default/        # generated: the small set OLAV can already parse
+│   └── sample/              # an example task (hosts.csv + <platform>.csv)
+└── output/                  # bundles (auto-created)
 ```
+
+`tasks/references/` used to be described as templates to copy into a task
+directory before use. It is not: it *is* the default source, and nothing needs
+copying. Write your own `tasks/<name>/` only when you want a **narrower** set than
+the library.
 
 ## Inventory — `tasks/<name>/hosts.csv`
 
@@ -190,8 +197,8 @@ olav-collector/
 | `command` | CLI command to run |
 
 **With no `--task`, the command source is `tasks/references/` — the whole
-library** (69 platforms, e.g. 145 commands for `cisco_ios`), minus the blacklist
-and the exclusions below. Name a task to collect a narrower set instead:
+library** (69 platforms; the `cisco_ios` file lists 145 commands, of which 143
+survive the filters below). Name a task to collect a narrower set instead:
 
 ```bash
 python collect.py -i hosts.csv                    # everything in the library
@@ -268,4 +275,7 @@ output/2026-05-18/
 ```
 
 Each `*.txt` file has a `# command: ...` header for reliable command recovery.
-Pass the output directory path to OLAV's ingest agent to import.
+
+To import it, see [On the work machine — land it](#on-the-work-machine--land-it):
+the bundle path goes to `importer/scripts/ingest_snapshot.py` in the `olav-skills`
+pack, or to `olav --agent netops` on a full OLAV host.
