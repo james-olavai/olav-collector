@@ -1,0 +1,14 @@
+# Device list for the default sweep (no --task). Copy to tasks/hosts.csv and edit:
+#     cp tasks/hosts.csv.example tasks/hosts.csv
+#
+# hostname   name used for the bundle's per-device directory
+# ip         management IP or FQDN
+# platform   netmiko platform string: cisco_ios, cisco_nxos, cisco_xr, arista_eos,
+#            juniper_junos, huawei_vrp, hp_comware, paloalto_panos, fortinet_fortios, …
+#            It also selects which tasks/references/<platform>.csv is collected.
+# role/site/environment   optional labels, carried into the bundle metadata
+# port/username/password/secret   optional per-device overrides; blank falls back
+#            to credentials.env (DEFAULT_USERNAME / DEFAULT_PASSWORD / DEFAULT_SECRET)
+hostname,ip,platform,role,site,environment,port,username,password,secret
+core-01,10.0.0.1,cisco_ios,core,hq,prod,,,,
+edge-01,10.0.0.2,juniper_junos,border,hq,prod,,,,

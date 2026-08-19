@@ -54,10 +54,11 @@ between them.
 ```bash
 pip install -r requirements.txt          # netmiko + pyyaml, nothing else
 $EDITOR credentials.env                  # DEFAULT_USERNAME / PASSWORD / SECRET
-$EDITOR hosts.csv                        # hostname,ip,platform  (one row per device)
+cp tasks/hosts.csv.example tasks/hosts.csv
+$EDITOR tasks/hosts.csv                  # hostname,ip,platform  (one row per device)
 
-python collect.py -i hosts.csv --dry-run # command counts per device, no SSH
-python collect.py -i hosts.csv           # the sweep
+python collect.py --dry-run              # command counts per device, no SSH
+python collect.py                        # the sweep
 ```
 
 With no `--task` this collects the whole command library for each device's
@@ -165,6 +166,7 @@ olav-collector/
 ├── blacklist.csv            # never run these — every task, no exceptions
 ├── exclusions.csv           # broad sweep only: interactive + sensitive classes
 ├── tasks/
+│   ├── hosts.csv.example    # copy to tasks/hosts.csv — the default sweep's device list
 │   ├── references/          # the command library — what the default sweep reads
 │   ├── olav-default/        # generated: the small set OLAV can already parse
 │   └── sample/              # an example task (hosts.csv + <platform>.csv)
@@ -176,7 +178,22 @@ directory before use. It is not: it *is* the default source, and nothing needs
 copying. Write your own `tasks/<name>/` only when you want a **narrower** set than
 the library.
 
-## Inventory — `tasks/<name>/hosts.csv`
+## Inventory — where the device list goes
+
+| You run | Inventory read from |
+|---|---|
+| `collect.py` (the default sweep) | `tasks/hosts.csv` |
+| `collect.py --inventory <file>` | that file, anywhere on disk |
+| `collect.py --task <name>` | `tasks/<name>/hosts.csv` |
+
+A fresh clone has no `tasks/hosts.csv` — copy the template and edit it:
+
+```bash
+cp tasks/hosts.csv.example tasks/hosts.csv
+```
+
+Comment lines (`#`) are ignored, including above the header, so you can annotate
+the file and comment out a device you want skipped this run.
 
 | Column | Required | Description |
 |---|---|---|
@@ -201,9 +218,9 @@ library** (69 platforms; the `cisco_ios` file lists 145 commands, of which 143
 survive the filters below). Name a task to collect a narrower set instead:
 
 ```bash
-python collect.py -i hosts.csv                    # everything in the library
-python collect.py -i hosts.csv --no-config        # …minus config bodies
-python collect.py --task olav-default -i hosts.csv  # the small OLAV-derived set
+python collect.py                       # everything in the library
+python collect.py --no-config           # …minus config bodies
+python collect.py --task olav-default   # the small OLAV-derived set
 ```
 
 `tasks/references/` is a plain command library, seeded once from the
@@ -247,7 +264,8 @@ python collect.py [OPTIONS]
 
   --task            Task profile name (loads tasks/<name>/hosts.csv + tasks/<name>/<platform>.csv)
   --list-tasks      List available task profiles under tasks/ and exit
-  --inventory       CSV inventory file override (default: tasks/<task>/hosts.csv)
+  --inventory       CSV inventory file  (default: tasks/hosts.csv, or
+                    tasks/<task>/hosts.csv with --task)
   --commands-dir    Command directory override  (default: tasks/references/ with no --task)
   --no-config       Drop config-bearing commands (running-config etc.) from the sweep
   --credentials     Credentials .env file       (default: credentials.env)

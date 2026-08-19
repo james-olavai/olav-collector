@@ -102,29 +102,35 @@ def load_credentials(env_path: Path | None) -> dict[str, str]:
 
 
 def load_hosts(csv_path: Path, creds: dict[str, str]) -> list[dict]:
-    """Parse hosts.csv into a list of host dicts with resolved credentials."""
+    """Parse hosts.csv into a list of host dicts with resolved credentials.
+
+    Comment lines are stripped before parsing. This is the file a human edits most,
+    and a comment placed above the header would otherwise *become* the header —
+    which is how the shipped `hosts.csv.example` broke the first time it was copied.
+    A row whose `hostname` is commented out is skipped separately, and both are
+    wanted.
+    """
     required = {"hostname", "ip", "platform"}
     hosts = []
-    with csv_path.open(newline="") as f:
-        for row in csv.DictReader(f):
-            missing = required - set(row.keys())
-            if missing:
-                raise ValueError(f"hosts.csv missing columns: {missing}")
-            hostname = row["hostname"].strip()
-            if not hostname or hostname.startswith("#"):
-                continue
-            hosts.append({
-                "hostname":    hostname,
-                "ip":          row.get("ip", "").strip() or hostname,
-                "platform":    row.get("platform", "").strip().lower(),
-                "role":        row.get("role", "").strip(),
-                "site":        row.get("site", "").strip(),
-                "environment": row.get("environment", "").strip(),
-                "port":        int(row.get("port", "") or creds.get("DEFAULT_PORT", "22")),
-                "username":    (row.get("username", "") or "").strip() or creds.get("DEFAULT_USERNAME", ""),
-                "password":    (row.get("password", "") or "").strip() or creds.get("DEFAULT_PASSWORD", ""),
-                "secret":      (row.get("secret",   "") or "").strip() or creds.get("DEFAULT_SECRET", ""),
-            })
+    for row in _rows(csv_path):
+        missing = required - set(row.keys())
+        if missing:
+            raise ValueError(f"hosts.csv missing columns: {missing}")
+        hostname = row["hostname"].strip()
+        if not hostname or hostname.startswith("#"):
+            continue
+        hosts.append({
+            "hostname":    hostname,
+            "ip":          row.get("ip", "").strip() or hostname,
+            "platform":    row.get("platform", "").strip().lower(),
+            "role":        row.get("role", "").strip(),
+            "site":        row.get("site", "").strip(),
+            "environment": row.get("environment", "").strip(),
+            "port":        int(row.get("port", "") or creds.get("DEFAULT_PORT", "22")),
+            "username":    (row.get("username", "") or "").strip() or creds.get("DEFAULT_USERNAME", ""),
+            "password":    (row.get("password", "") or "").strip() or creds.get("DEFAULT_PASSWORD", ""),
+            "secret":      (row.get("secret",   "") or "").strip() or creds.get("DEFAULT_SECRET", ""),
+        })
     return hosts
 
 
@@ -133,6 +139,12 @@ def load_hosts(csv_path: Path, creds: dict[str, str]) -> list[dict]:
 #: ntc-templates dependency — this is just a list of commands, and adding a row is
 #: how you collect something OLAV cannot parse yet.
 REFERENCES_DIR = Path("tasks") / "references"
+
+#: Where the default sweep looks for its device list, and the template to copy.
+#: A fresh clone has the template and not the file, so the error path below has
+#: something concrete to tell the reader to run.
+DEFAULT_INVENTORY = Path("tasks") / "hosts.csv"
+INVENTORY_TEMPLATE = Path("tasks") / "hosts.csv.example"
 
 
 def _rows(path: Path):
@@ -479,12 +491,27 @@ def main(argv: list[str] | None = None) -> int:
         # one, while collecting broadly costs minutes and disk. Anything OLAV
         # cannot parse today still lands in raw_output_store, where a parser
         # learned later can be run over it without recollecting.
-        inv_path = Path(args.inventory or "tasks/hosts.csv")
+        inv_path = Path(args.inventory) if args.inventory else DEFAULT_INVENTORY
         cmds_dir = Path(args.commands_dir or REFERENCES_DIR)
     creds_path = Path(args.credentials)
 
     if not inv_path.exists():
+        # Carry the remedy, not just the fact. Without a --task there is no task
+        # directory to look in, so "not found" leaves a reader with nowhere to go:
+        # the default path holds no file in a fresh clone, and nothing on screen
+        # says --inventory exists or what the columns are.
         log.error("Inventory not found: %s", inv_path)
+        if not args.task:
+            log.error("The sweep needs a device list. Either:")
+            log.error("    cp %s %s      # then edit it",
+                      INVENTORY_TEMPLATE, DEFAULT_INVENTORY)
+            log.error("  or point at your own:")
+            log.error("    python collect.py --inventory /path/to/hosts.csv")
+            log.error("Columns: hostname,ip,platform  (platform is the netmiko "
+                      "string, e.g. cisco_ios, juniper_junos)")
+        else:
+            log.error("Task %r has no hosts.csv — add one, or pass --inventory",
+                      args.task)
         return 1
     if not cmds_dir.is_dir():
         log.error("Commands directory not found: %s", cmds_dir)

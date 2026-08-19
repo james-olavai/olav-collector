@@ -529,3 +529,65 @@ def test_main_warns_once_before_collecting_config_bodies(tmp_path, monkeypatch, 
     assert not [r for r in caplog.records if "PLAINTEXT" in r.message], (
         "--no-config collects no config body; warning about one is noise"
     )
+
+
+# ── finding the hosts when there is no task ──────────────────────────────────
+
+def test_the_shipped_inventory_template_parses_after_a_plain_copy():
+    """`cp tasks/hosts.csv.example tasks/hosts.csv` must just work.
+
+    The template leads with comment lines explaining the columns, and a raw
+    DictReader would take the first of them as the header — so the file the error
+    message tells you to copy produced "hosts.csv missing columns" on the first
+    real attempt.
+    """
+    mod = load_collect_module()
+    template = ROOT / mod.INVENTORY_TEMPLATE
+    assert template.is_file(), (
+        f"{mod.INVENTORY_TEMPLATE} is missing — the error path tells the reader to "
+        "copy a file that does not exist"
+    )
+    hosts = mod.load_hosts(template, {})
+    assert hosts, "the template parses to zero hosts"
+    assert {h["hostname"] for h in hosts} == {"core-01", "edge-01"}
+    assert {h["platform"] for h in hosts} == {"cisco_ios", "juniper_junos"}
+    for h in hosts:
+        assert h["port"] == 22, "blank port must fall back, not crash"
+
+
+def test_a_commented_out_device_row_is_skipped_not_collected():
+    """Distinct from stripping comments: `# core-02,...` means "not this one"."""
+    mod = load_collect_module()
+    import tempfile
+
+    with tempfile.NamedTemporaryFile("w", suffix=".csv", delete=False) as f:
+        f.write("# a note about this estate\n"
+                "hostname,ip,platform\n"
+                "core-01,10.0.0.1,cisco_ios\n"
+                "# core-02,10.0.0.2,cisco_ios\n")
+        path = Path(f.name)
+    try:
+        hosts = mod.load_hosts(path, {})
+        assert [h["hostname"] for h in hosts] == ["core-01"]
+    finally:
+        path.unlink()
+
+
+def test_a_missing_inventory_says_how_to_make_one(tmp_path, monkeypatch, caplog):
+    """"Not found" is not actionable when there is no task directory to look in.
+
+    With no --task there is nowhere for a reader to go: the default path holds no
+    file in a fresh clone, and nothing told them --inventory exists or what the
+    columns are.
+    """
+    mod = load_collect_module()
+    monkeypatch.chdir(tmp_path)          # no tasks/, no hosts.csv
+    with caplog.at_level("ERROR"):
+        rc = mod.main([])
+    assert rc == 1
+    # getMessage(), not `message % args`: some records carry no args and "%"
+    # formatting a bare string raises.
+    text = "\n".join(r.getMessage() for r in caplog.records)
+    assert "hosts.csv.example" in text, "the remedy does not name the template"
+    assert "--inventory" in text, "the alternative is not mentioned"
+    assert "hostname,ip,platform" in text, "the required columns are not stated"
