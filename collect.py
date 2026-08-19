@@ -128,18 +128,70 @@ def load_hosts(csv_path: Path, creds: dict[str, str]) -> list[dict]:
     return hosts
 
 
+#: The command library the broad sweep reads. Seeded once from the ntc-templates
+#: index (69 platforms), but the collector never parses anything and has no
+#: ntc-templates dependency — this is just a list of commands, and adding a row is
+#: how you collect something OLAV cannot parse yet.
+REFERENCES_DIR = Path("tasks") / "references"
+
+
+def _rows(path: Path):
+    """DictReader over a CSV, minus `#` comment lines.
+
+    These files are edited by hand on a jump host, so they carry their own
+    documentation. Without this, a comment is not ignored — it is *parsed*: the
+    line "…config mode, reload, erase…" splits on its commas and yields a rule
+    with command=" reload".
+    """
+    with path.open(newline="") as f:
+        yield from csv.DictReader(
+            line for line in f if not line.lstrip().startswith("#")
+        )
+
+
 def load_blacklist(bl_path: Path) -> list[tuple[str, str]]:
     """Return list of (platform_filter, command_prefix_lowercase) tuples."""
     rules: list[tuple[str, str]] = []
     if not bl_path.exists():
         return rules
-    with bl_path.open(newline="") as f:
-        for row in csv.DictReader(f):
-            platform = row.get("platform", "").strip()
-            cmd = row.get("command", "").strip().lower()
-            if cmd:
-                rules.append((platform, cmd))
+    for row in _rows(bl_path):
+        platform = (row.get("platform") or "").strip()
+        cmd = (row.get("command") or "").strip().lower()
+        if cmd:
+            rules.append((platform, cmd))
     return rules
+
+
+def load_exclusions(path: Path) -> list[tuple[str, str, str]]:
+    """(platform, command_prefix_lowercase, class) for the broad sweep.
+
+    Separate from the blacklist on purpose. The blacklist is about commands that
+    must never run — it applies to every task, including one a human wrote. This
+    list is about the *library* in tasks/references/, which was seeded from the
+    ntc-templates index: that index describes what can be parsed, and says nothing
+    about what is safe to run unattended or what carries credentials.
+    """
+    rules: list[tuple[str, str, str]] = []
+    if not path.exists():
+        return rules
+    for row in _rows(path):
+        cmd = (row.get("command") or "").strip().lower()
+        if cmd:
+            rules.append(((row.get("platform") or "").strip(), cmd,
+                          (row.get("class") or "").strip().lower()))
+    return rules
+
+
+def excluded_class(cmd: str, platform: str,
+                   rules: list[tuple[str, str, str]]) -> str:
+    """The class excluding *cmd*, or "" — same prefix match as the blacklist."""
+    cl = cmd.strip().lower()
+    for plat, rule_cmd, cls in rules:
+        if plat not in ("", "*", platform):
+            continue
+        if cl == rule_cmd or cl.startswith(rule_cmd + " "):
+            return cls
+    return ""
 
 
 def is_blacklisted(cmd: str, platform: str, rules: list[tuple[str, str]]) -> tuple[bool, str]:
@@ -159,24 +211,37 @@ def is_blacklisted(cmd: str, platform: str, rules: list[tuple[str, str]]) -> tup
 
 
 def load_commands(commands_dir: Path, platform: str,
-                  blacklist: list[tuple[str, str]]) -> list[str]:
-    """Return command list for a platform, filtered by blacklist."""
+                  blacklist: list[tuple[str, str]],
+                  exclusions: list[tuple[str, str, str]] | None = None,
+                  drop_classes: frozenset[str] = frozenset()) -> tuple[list[str], dict[str, int]]:
+    """Commands for a platform, minus the blacklist and any dropped classes.
+
+    Returns (commands, dropped_counts_by_class). The counts are reported rather
+    than logged away: a sweep that silently skips 20 commands looks identical to
+    a library that never had them.
+    """
     csv_path = commands_dir / f"{platform}.csv"
     if not csv_path.exists():
-        return []
+        return [], {}
 
     commands: list[str] = []
-    with csv_path.open(newline="") as f:
-        for row in csv.DictReader(f):
-            cmd = row.get("command", "").strip()
-            if not cmd:
-                continue
-            blocked, rule = is_blacklisted(cmd, platform, blacklist)
-            if blocked:
-                log.debug("blacklist: %r blocked by rule %r", cmd, rule)
-                continue
-            commands.append(cmd)
-    return commands
+    dropped: dict[str, int] = {}
+    for row in _rows(csv_path):
+        cmd = (row.get("command") or "").strip()
+        if not cmd:
+            continue
+        blocked, rule = is_blacklisted(cmd, platform, blacklist)
+        if blocked:
+            log.debug("blacklist: %r blocked by rule %r", cmd, rule)
+            dropped["blacklist"] = dropped.get("blacklist", 0) + 1
+            continue
+        cls = excluded_class(cmd, platform, exclusions or [])
+        if cls and cls in drop_classes:
+            log.debug("excluded (%s): %r", cls, cmd)
+            dropped[cls] = dropped.get(cls, 0) + 1
+            continue
+        commands.append(cmd)
+    return commands, dropped
 
 
 # ── SSH collection ───────────────────────────────────────────────────────────
@@ -387,6 +452,9 @@ def main(argv: list[str] | None = None) -> int:
         help="Per-command SSH timeout in seconds (default: 30)")
     parser.add_argument("-r", "--retries", type=int, default=2,
         help="SSH connect retries on failure (default: 2)")
+    parser.add_argument("--no-config", action="store_true",
+        help="drop config-bearing commands (running-config etc.) from the sweep — "
+             "their output carries credentials in plaintext until ingest redacts it")
     parser.add_argument("-n", "--dry-run", action="store_true",
         help="Resolve inventory + commands but do not SSH (no-op preview)")
     args = parser.parse_args(argv)
@@ -406,8 +474,13 @@ def main(argv: list[str] | None = None) -> int:
         inv_path = Path(args.inventory)    if args.inventory    else task_dir / "hosts.csv"
         cmds_dir = Path(args.commands_dir) if args.commands_dir else task_dir
     else:
-        inv_path = Path(args.inventory    or "tasks/hosts.csv")
-        cmds_dir = Path(args.commands_dir or "tasks/")
+        # No task named: sweep the whole command library. A site visit is the
+        # scarce resource — collecting narrowly means going back for a second
+        # one, while collecting broadly costs minutes and disk. Anything OLAV
+        # cannot parse today still lands in raw_output_store, where a parser
+        # learned later can be run over it without recollecting.
+        inv_path = Path(args.inventory or "tasks/hosts.csv")
+        cmds_dir = Path(args.commands_dir or REFERENCES_DIR)
     creds_path = Path(args.credentials)
 
     if not inv_path.exists():
@@ -452,6 +525,11 @@ def main(argv: list[str] | None = None) -> int:
 
     # Fail fast: every selected platform must have a command CSV
     blacklist = load_blacklist(Path("blacklist.csv"))
+    exclusions = load_exclusions(Path("exclusions.csv"))
+    # `interactive` always: a bare `ping` opens a dialog and the session waits for
+    # input until the read timeout, per device, for nothing. `sensitive` only on
+    # request — config bodies are most of what a bundle is worth.
+    drop_classes = frozenset({"interactive"} | ({"sensitive"} if args.no_config else set()))
     needed = sorted({h["platform"] for h in hosts})
     missing = [p for p in needed if not (cmds_dir / f"{p}.csv").exists()]
     if missing:
@@ -459,11 +537,28 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     cmd_cache: dict[str, list[str]] = {}
+    dropped_total: dict[str, int] = {}
     for h in hosts:
         p = h["platform"]
         if p not in cmd_cache:
-            cmd_cache[p] = load_commands(cmds_dir, p, blacklist)
+            cmd_cache[p], dropped = load_commands(
+                cmds_dir, p, blacklist, exclusions, drop_classes)
+            for cls, n in dropped.items():
+                dropped_total[cls] = dropped_total.get(cls, 0) + n
         h["_commands"] = cmd_cache[p]
+
+    if dropped_total:
+        log.info("Excluded: %s", ", ".join(
+            f"{n} {cls}" for cls, n in sorted(dropped_total.items())))
+    # Say it once, plainly, before anything is written to disk. The bundle is
+    # unredacted until OLAV's ingest scrubs it, and it is about to be copied to
+    # a laptop and emailed.
+    if not args.no_config and any(
+            excluded_class(c, p, exclusions) == "sensitive"
+            for p, cmds in cmd_cache.items() for c in cmds):
+        log.warning("This sweep collects config bodies — the bundle will contain "
+                    "credentials in PLAINTEXT until it is ingested. Treat it as a "
+                    "secret in transit and at rest, or re-run with --no-config.")
 
     if args.dry_run:
         log.info("Dry run — no SSH connections made")

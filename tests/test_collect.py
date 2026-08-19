@@ -96,12 +96,14 @@ def test_blacklist_and_load_commands(tmp_path):
     assert mod.is_blacklisted("show ip route", "cisco_ios", rules) == (True, "show ip route")
     assert mod.is_blacklisted("show secret stats", "juniper_junos", rules) == (True, "show secret")
     assert mod.is_blacklisted("show version", "cisco_ios", rules) == (False, "")
-    assert mod.load_commands(cmd_dir, "cisco_ios", rules) == ["show version"]
+    commands, dropped = mod.load_commands(cmd_dir, "cisco_ios", rules)
+    assert commands == ["show version"]
+    assert dropped == {"blacklist": 1}
 
 
 def test_load_commands_missing_file_returns_empty(tmp_path):
     mod = load_collect_module()
-    assert mod.load_commands(tmp_path, "cisco_ios", []) == []
+    assert mod.load_commands(tmp_path, "cisco_ios", []) == ([], {})
 
 
 def test_safe_name_is_unique():
@@ -355,3 +357,175 @@ def test_list_tasks_detects_profiles_and_skips_references(tmp_path, monkeypatch)
     (tmp_path / "tasks" / "references" / "hosts.csv").write_text("hostname,ip,platform\n")
 
     assert mod.list_tasks(tmp_path / "tasks") == ["alpha"]
+
+
+# ── broad sweep: exclusions, classes, and the comment-stripping they need ─────
+
+def _exclusions_file(tmp_path):
+    (tmp_path / "exclusions.csv").write_text(
+        "platform,command,class,reason\n"
+        "# a comment whose text contains commas: config mode, reload, erase\n"
+        "cisco_ios,ping,interactive,bare ping opens a dialog\n"
+        "cisco_ios,show running-config,sensitive,config body in plaintext\n"
+    )
+    return tmp_path / "exclusions.csv"
+
+
+def test_comment_lines_are_ignored_not_parsed(tmp_path):
+    """A `#` line contains commas, so DictReader would turn it into a rule.
+
+    Without stripping, the comment above yields command=" reload" — a rule that
+    silently drops a real command on whatever platform its first field matched.
+    """
+    mod = load_collect_module()
+    rules = mod.load_exclusions(_exclusions_file(tmp_path))
+    assert [r[1] for r in rules] == ["ping", "show running-config"]
+    assert all("reload" not in r[1] for r in rules)
+
+
+def test_interactive_commands_are_dropped_from_the_sweep(tmp_path):
+    """`ping` with no argument opens a dialog and burns timeout x retries."""
+    mod = load_collect_module()
+    cmd_dir = tmp_path / "commands"
+    cmd_dir.mkdir()
+    (cmd_dir / "cisco_ios.csv").write_text(
+        "command\nshow version\nping\nping 8.8.8.8\nshow running-config\n")
+    rules = mod.load_exclusions(_exclusions_file(tmp_path))
+
+    commands, dropped = mod.load_commands(
+        cmd_dir, "cisco_ios", [], rules, frozenset({"interactive"}))
+    # Prefix match takes `ping 8.8.8.8` with it — same semantics as the
+    # blacklist, and a targeted ping belongs in a hand-written task.
+    assert commands == ["show version", "show running-config"]
+    assert dropped == {"interactive": 2}
+
+
+def test_config_bodies_ship_by_default_and_leave_with_no_config(tmp_path):
+    """The sensitive class is opt-out, not opt-in: config-bearing analysis is
+    most of what a bundle is for. `--no-config` is the affirmative act."""
+    mod = load_collect_module()
+    cmd_dir = tmp_path / "commands"
+    cmd_dir.mkdir()
+    (cmd_dir / "cisco_ios.csv").write_text("command\nshow version\nshow running-config\n")
+    rules = mod.load_exclusions(_exclusions_file(tmp_path))
+
+    kept, _ = mod.load_commands(cmd_dir, "cisco_ios", [], rules, frozenset({"interactive"}))
+    assert "show running-config" in kept
+
+    dropped_cfg, counts = mod.load_commands(
+        cmd_dir, "cisco_ios", [], rules, frozenset({"interactive", "sensitive"}))
+    assert dropped_cfg == ["show version"]
+    assert counts == {"sensitive": 1}
+
+
+def test_exclusions_do_not_apply_to_another_platform(tmp_path):
+    mod = load_collect_module()
+    cmd_dir = tmp_path / "commands"
+    cmd_dir.mkdir()
+    (cmd_dir / "arista_eos.csv").write_text("command\nping\n")
+    rules = mod.load_exclusions(_exclusions_file(tmp_path))
+    commands, _ = mod.load_commands(
+        cmd_dir, "arista_eos", [], rules, frozenset({"interactive"}))
+    assert commands == ["ping"], "a cisco_ios rule must not bind arista_eos"
+
+
+def test_shipped_exclusions_cover_every_bare_ping_in_the_library():
+    """The real files, not a fixture: every `ping`/`traceroute` row in
+    tasks/references/ must be excluded, or the sweep hangs on that platform.
+
+    This is the check that makes the default safe. It reads the shipped library,
+    so a platform CSV added later with a bare `ping` fails here rather than on a
+    device at 2am.
+    """
+    mod = load_collect_module()
+    rules = mod.load_exclusions(ROOT / "exclusions.csv")
+    unguarded = []
+    for csv_path in sorted((ROOT / "tasks" / "references").glob("*.csv")):
+        platform = csv_path.stem
+        for row in mod._rows(csv_path):
+            cmd = (row.get("command") or "").strip()
+            if cmd.lower() in {"ping", "traceroute"} and not mod.excluded_class(
+                    cmd, platform, rules):
+                unguarded.append(f"{platform}: {cmd}")
+    assert not unguarded, (
+        f"bare interactive commands with no exclusion rule: {unguarded}"
+    )
+
+
+def test_the_sweep_default_points_at_the_library(tmp_path, monkeypatch):
+    """With no --task and no --commands-dir, the command source is the library.
+
+    Previously it was `tasks/`, which holds only subdirectories — so the no-task
+    path could never find a single command file.
+    """
+    mod = load_collect_module()
+    assert mod.REFERENCES_DIR == Path("tasks") / "references"
+    assert (ROOT / mod.REFERENCES_DIR / "cisco_ios.csv").is_file()
+
+
+def _sweep_workspace(tmp_path):
+    """A miniature collector tree: library + blacklist + exclusions."""
+    refs = tmp_path / "tasks" / "references"
+    refs.mkdir(parents=True, exist_ok=True)   # the warning test builds it twice
+    (refs / "cisco_ios.csv").write_text(
+        "command\nshow version\nping\nshow running-config\n")
+    (tmp_path / "hosts.csv").write_text("hostname,ip,platform\nR1,192.0.2.1,cisco_ios\n")
+    (tmp_path / "blacklist.csv").write_text("platform,command,reason\n")
+    (tmp_path / "exclusions.csv").write_text(
+        "platform,command,class,reason\n"
+        "cisco_ios,ping,interactive,dialog\n"
+        "cisco_ios,show running-config,sensitive,secrets\n"
+    )
+    return tmp_path
+
+
+def _run_sweep(mod, monkeypatch, tmp_path, argv):
+    """Drive main() to the point where the per-host command plan is built."""
+    monkeypatch.chdir(_sweep_workspace(tmp_path))
+    monkeypatch.setattr(mod.atexit, "register", lambda func: None)
+    seen = {}
+
+    def fake_collect_device(host, commands, output_dir, collected_at, timeout=30, retries=2):
+        seen["commands"] = list(commands)
+        return {"hostname": host["hostname"], "ok": 1, "failed": 0, "errors": []}
+
+    monkeypatch.setattr(mod, "collect_device", fake_collect_device)
+    monkeypatch.setattr(mod, "write_manifest", lambda *a, **k: {"bundle_id": "x"})
+    rc = mod.main(argv)
+    assert rc == 0
+    return seen
+
+
+def test_main_with_no_task_sweeps_the_library_and_drops_interactive(tmp_path, monkeypatch):
+    """Entry-point wiring, not just the filter function.
+
+    A unit test that calls `load_commands` with an explicit drop set passes even
+    if `main()` stops passing one — which is how a mutation removing the
+    `interactive` class from the default went undetected.
+    """
+    mod = load_collect_module()
+    seen = _run_sweep(mod, monkeypatch, tmp_path, ["-i", "hosts.csv"])
+    assert "ping" not in seen["commands"], "a bare ping reached a device"
+    assert seen["commands"] == ["show version", "show running-config"]
+
+
+def test_main_no_config_drops_the_sensitive_class(tmp_path, monkeypatch):
+    mod = load_collect_module()
+    seen = _run_sweep(mod, monkeypatch, tmp_path, ["-i", "hosts.csv", "--no-config"])
+    assert seen["commands"] == ["show version"]
+
+
+def test_main_warns_once_before_collecting_config_bodies(tmp_path, monkeypatch, caplog):
+    """The warning is the control. If it stops firing, the risk becomes silent."""
+    mod = load_collect_module()
+    with caplog.at_level("WARNING"):
+        _run_sweep(mod, monkeypatch, tmp_path, ["-i", "hosts.csv"])
+    warnings = [r.message for r in caplog.records if r.levelname == "WARNING"]
+    assert any("PLAINTEXT" in m for m in warnings), warnings
+
+    caplog.clear()
+    with caplog.at_level("WARNING"):
+        _run_sweep(mod, monkeypatch, tmp_path, ["-i", "hosts.csv", "--no-config"])
+    assert not [r for r in caplog.records if "PLAINTEXT" in r.message], (
+        "--no-config collects no config body; warning about one is noise"
+    )

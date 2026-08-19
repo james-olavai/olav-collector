@@ -1,0 +1,39 @@
+platform,command,class,reason
+# Not a blacklist. `blacklist.csv` blocks commands that must never run anywhere
+# (config mode, reload, erase, clear, debug) and applies to every task. This file
+# applies only to the broad sweep (--all, and the no-task default), where the
+# command list comes from tasks/references/ — a library seeded from the
+# ntc-templates index, which was never written with unattended collection in mind.
+#
+# class=interactive  a bare invocation opens a prompt dialog and the session then
+#                    waits for input until the read timeout. Costs timeout x
+#                    retries per device and can leave the session mid-dialog.
+#                    Give it arguments in your own task file if you want it.
+# class=sensitive    the output carries credentials in plaintext (config bodies:
+#                    enable secrets, SNMP communities, keys, local users). Still
+#                    collected by default, because config-bearing analysis is most
+#                    of what a bundle is for — but `--no-config` drops the class,
+#                    and the bundle is unredacted until OLAV's ingest scrubs it.
+#
+# Add rows freely. Prefix matching is the same as blacklist.csv: a rule `ping`
+# blocks `ping` and `ping 8.8.8.8`, so keep rules as specific as the intent.
+cisco_ios,ping,interactive,bare ping opens the extended-ping dialog
+cisco_ios,traceroute,interactive,bare traceroute opens the extended dialog
+cisco_xr,ping,interactive,bare ping opens the extended-ping dialog
+cisco_asa,ping,interactive,bare ping prompts for the target
+alcatel_sros,ping,interactive,bare ping prompts for the target
+mikrotik_routeros,ping,interactive,runs until interrupted
+fortinet_execute,ping,interactive,bare ping prompts for the target
+fortinet_execute,traceroute,interactive,bare traceroute prompts for the target
+cisco_ios,show running-config,sensitive,config body in plaintext
+cisco_ios,show startup-config,sensitive,config body in plaintext
+cisco_nxos,show running-config,sensitive,config body in plaintext
+cisco_nxos,show startup-config,sensitive,config body in plaintext
+cisco_xr,show running-config,sensitive,config body in plaintext
+cisco_xe,show running-config,sensitive,config body in plaintext
+arista_eos,show running-config,sensitive,config body in plaintext
+arista_eos,show startup-config,sensitive,config body in plaintext
+juniper_junos,show configuration,sensitive,config body in plaintext
+huawei_vrp,display current-configuration,sensitive,config body in plaintext
+huawei_vrp,display saved-configuration,sensitive,config body in plaintext
+hp_comware,display current-configuration,sensitive,config body in plaintext

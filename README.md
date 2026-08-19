@@ -5,6 +5,17 @@ can reach your network devices. Requires Python 3.9+ and pip.
 
 Produces a §3-compliant portable bundle that OLAV's `ingest_snapshot` can import.
 
+**It collects raw text and never parses it.** No ntc-templates, no OLAV, no
+parser library to keep in sync on a jump host — the two dependencies are netmiko
+and pyyaml, and that is the point. Structure is applied later, on the machine
+that ingests the bundle, where the templates live and where a parser learned
+tomorrow can be run over output collected today (`raw_output_store` keeps the raw
+text, so nothing has to be re-collected).
+
+That is why the default is to collect **everything in the command library**: a
+site visit is the scarce resource, disk is not. What OLAV cannot parse yet is not
+waste — it is the input the learner works from.
+
 ## Installation
 
 **With internet access:**
@@ -97,7 +108,39 @@ olav-collector/
 |---|---|
 | `command` | CLI command to run |
 
-Reference templates are in `tasks/references/<platform>.csv` — copy to your task directory before use.
+**With no `--task`, the command source is `tasks/references/` — the whole
+library** (69 platforms, e.g. 145 commands for `cisco_ios`), minus the blacklist
+and the exclusions below. Name a task to collect a narrower set instead:
+
+```bash
+python collect.py -i hosts.csv                    # everything in the library
+python collect.py -i hosts.csv --no-config        # …minus config bodies
+python collect.py --task olav-default -i hosts.csv  # the small OLAV-derived set
+```
+
+`tasks/references/` is a plain command library, seeded once from the
+ntc-templates index. The collector does not know what a template is — **add a row
+and it gets collected**, whether anything can parse it yet or not.
+
+## Exclusions — `exclusions.csv`
+
+Applies to the broad sweep only, not to a task you wrote. Two classes:
+
+| class | Behaviour | Why |
+|---|---|---|
+| `interactive` | **always** dropped | A bare `ping` opens the extended-ping dialog and the session then waits for input until the read timeout — per device, for nothing. Give it arguments in your own task file. |
+| `sensitive` | collected **unless** `--no-config` | Config bodies carry enable secrets, SNMP communities and local users in plaintext. Kept by default because config-bearing analysis is most of what a bundle is for. |
+
+A sweep that includes config bodies says so, once, before it writes anything:
+
+```
+WARNING This sweep collects config bodies — the bundle will contain credentials
+        in PLAINTEXT until it is ingested. Treat it as a secret in transit and
+        at rest, or re-run with --no-config.
+```
+
+The bundle is unredacted until OLAV's ingest scrubs it (netconan). Treat the
+output directory, and whatever you copy it with, accordingly.
 
 ## Blacklist — `blacklist.csv`
 
@@ -117,7 +160,8 @@ python collect.py [OPTIONS]
   --task            Task profile name (loads tasks/<name>/hosts.csv + tasks/<name>/<platform>.csv)
   --list-tasks      List available task profiles under tasks/ and exit
   --inventory       CSV inventory file override (default: tasks/<task>/hosts.csv)
-  --commands-dir    Command directory override  (default: tasks/<task>/)
+  --commands-dir    Command directory override  (default: tasks/references/ with no --task)
+  --no-config       Drop config-bearing commands (running-config etc.) from the sweep
   --credentials     Credentials .env file       (default: credentials.env)
   --output-dir      Bundle output path          (default: output/<task>/YYYY-MM-DD/HHMMSS)
   --platforms       Filter platforms            (e.g. cisco_ios,juniper_junos)
