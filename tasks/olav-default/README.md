@@ -31,7 +31,7 @@ columns are provenance for humans:
 ## Coverage
 
 * **arista_eos** — 5 commands (3 etl, 2 recipe)
-* **cisco_ios** — 13 commands (9 etl, 4 recipe)
+* **cisco_ios** — 12 commands (8 etl, 4 recipe)
 * **juniper_junos** — 8 commands (6 etl, 2 recipe)
 
 Only platforms with builtin view recipes are generated. A platform absent
