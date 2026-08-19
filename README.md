@@ -43,32 +43,113 @@ pip install --no-index --find-links wheels\ -r requirements.txt
 pip install --no-index --find-links wheels/ -r requirements.txt
 ```
 
-## Quick start
+## The whole workflow, end to end
+
+Two machines. This one reaches the devices and knows nothing else; the other one
+has the parsers, the database and the agent. Nothing but a directory of text moves
+between them.
+
+### On the jump host — collect
 
 ```bash
-# 1. Set credentials
-notepad credentials.env              # Windows
-$EDITOR credentials.env              # Linux
+pip install -r requirements.txt          # netmiko + pyyaml, nothing else
+$EDITOR credentials.env                  # DEFAULT_USERNAME / PASSWORD / SECRET
+$EDITOR hosts.csv                        # hostname,ip,platform  (one row per device)
 
-# 2. Create a task directory with inventory and commands
-mkdir tasks\tvt
-# Add tasks\tvt\hosts.csv  (device inventory)
-# Add tasks\tvt\cisco_ios.csv  (commands to run)
-
-# 3. List available tasks (optional)
-python collect.py --list-tasks
-
-# 4. Dry run
-python collect.py --task tvt --dry-run
-
-# 5. Collect
-python collect.py --task tvt
-
-# 5. Transfer bundle to OLAV host and ingest
-# copy output\<date>\<time> to olav-host:~/.olav/inbox/
-# then on the OLAV host:
-olav --agent netops "ingest bundle at ~/.olav/inbox/<date>"
+python collect.py -i hosts.csv --dry-run # command counts per device, no SSH
+python collect.py -i hosts.csv           # the sweep
 ```
+
+With no `--task` this collects the whole command library for each device's
+platform — 143 commands for `cisco_ios`, 23 for `juniper_junos` — minus the
+blacklist and the interactive exclusions. It prints one warning if config bodies
+are in the plan; `--no-config` drops them.
+
+The result is a bundle directory: `output/<date>/<time>/` with `manifest.yaml`
+and one `.txt` per command per device.
+
+### Move it
+
+```bash
+scp -r output/2026-08-19/041302 you@workstation:~/captures/acme/
+```
+
+Nothing else needs to travel. **No templates, no parsers, no OLAV** — see
+[It collects raw text and never parses it](#olav-collector) above. Treat the
+directory as sensitive until it has been ingested: it is unredacted at this point.
+
+### On the work machine — land it
+
+Install the skill pack once (`olav-skills`, published separately):
+
+```bash
+python -m venv .venv && . .venv/bin/activate
+pip install ./runtime                            # the pack carries its library
+cp -r skills/* ~/.claude/skills/
+export OLAV_HOME=~/work/acme                     # the project root, not its .olav
+```
+
+Then land the bundle:
+
+```bash
+echo '{"path": "~/captures/acme/041302"}' \
+  | python ~/.claude/skills/importer/scripts/ingest_snapshot.py
+```
+
+The import report tells you what became structured and what did not:
+
+```
+devices 2 | landed 166 | parsed 7 | unparsed 159
+by reason {'parser_no_match': 155, 'no_parser_registered': 4}
+learn queue:
+  recipe  juniper_junos  show bgp summary        x1
+  recipe  cisco_ios      show ip ospf neighbor   x1
+  -       cisco_ios      show access-list        x1
+```
+
+A low parse ratio on a first sweep is expected, not a failure. Everything landed
+in `raw_output_store` whether it parsed or not, which is what makes the next step
+possible without coming back here.
+
+### Ask questions
+
+```bash
+echo '{"query": "which devices are in the snapshot"}' \
+  | python ~/.claude/skills/analyzer/scripts/execute_sql.py
+echo '{}' | python ~/.claude/skills/topology/scripts/query_topology.py
+```
+
+In Claude Code you would not type these — you ask in words and the skill runs
+them. The commands are what it runs.
+
+### Close the gaps — and this is the part that matters
+
+The learn queue is a work list, ordered so that commands a topology recipe
+declares come first (they become queryable views the moment they parse). For each
+one:
+
+```bash
+# 1. what to write, from output already in the database
+echo '{"platform":"cisco_ios","command":"show access-list",
+       "samples":[{"device":"R2","raw_output":"<raw text>"}]}' \
+  | python ~/.claude/skills/learner/scripts/prepare_learn.py
+
+# 2. you write the TextFSM template the prompt asks for, then:
+echo '{"platform":"cisco_ios","command":"show access-list",
+       "parser_response":"# OLAV_DSL: textfsm\nValue ...",
+       "samples":[...]}' \
+  | python ~/.claude/skills/learner/scripts/finish_learn.py
+```
+
+`finish_learn` validates the template against every sample and freezes it to
+`$OLAV_HOME/.olav/templates/<platform>/<command>.textfsm`. **Re-run the import and
+the same bundle now parses more** — the raw text never left, so a parser written
+today applies to output collected weeks ago. That is the whole reason this
+collector does not parse.
+
+One caveat worth knowing: a TextFSM template goes live immediately, fitted to
+however many samples you gave it. Only low-sample *Python* parsers are held for
+review. Pass every sample you have.
 
 ## Directory structure
 
