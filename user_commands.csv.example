@@ -1,0 +1,18 @@
+# Your own commands, collected in addition to the library. Copy and edit:
+#     cp user_commands.csv.example user_commands.csv
+#
+# This file is gitignored, so `git pull` never conflicts with your additions and
+# they survive an update of tasks/references/.
+#
+# platform  the netmiko platform string, matching your hosts.csv rows
+# command   run verbatim. No template needs to exist for it — unparsed output
+#           still lands in raw_output_store, where the learner can be pointed at
+#           it later.
+# note      free text, ignored by the collector
+#
+# Applies to the library sweep (a bare `collect.py`, or `--task X --all-commands`).
+# A task's own <platform>.csv is taken literally, so add them there if you want
+# them in a narrow task too.
+platform,command,note
+cisco_ios,show ip nat statistics,NAT counters for the migration audit
+juniper_junos,show security policies hit-count,SRX policy usage

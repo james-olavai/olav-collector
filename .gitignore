@@ -9,3 +9,5 @@ __pycache__/
 .pytest_cache/
 # pip redirect accidents
 =*
+# Your own command additions — copy user_commands.csv.example
+user_commands.csv

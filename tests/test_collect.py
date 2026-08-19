@@ -689,3 +689,97 @@ def test_the_missing_command_file_error_offers_all_commands(tmp_path, monkeypatc
     assert "--all-commands" in text, (
         "a task missing one platform's list should be told the way out"
     )
+
+
+# ── adding your own commands ──────────────────────────────────────────────────
+
+def test_user_commands_are_appended_to_the_library_sweep(tmp_path, monkeypatch):
+    mod = load_collect_module()
+    ws = _two_axis_workspace(tmp_path)
+    (ws / "tasks" / "hosts.csv").write_text(
+        "hostname,ip,platform\nR1,10.0.0.1,cisco_ios\n")
+    (ws / "user_commands.csv").write_text(
+        "platform,command,note\n"
+        "# a comment with, commas in it\n"
+        "cisco_ios,show my custom thing,because this estate needs it\n")
+    seen = _plan(mod, monkeypatch, tmp_path, [], ws=ws)
+    assert "show my custom thing" in seen["commands"]
+    # …and it is not subject to the sweep's exclusions, only the blacklist.
+    assert "ping" not in seen["commands"]
+
+
+def test_a_platform_the_library_never_seeded_works_from_the_overlay(tmp_path,
+                                                                   monkeypatch):
+    """The case the overlay exists for: no `<platform>.csv` anywhere.
+
+    Without counting the overlay in the coverage check, `collect.py` refused the
+    run with "Missing command file(s)" and the user had nowhere to put the commands
+    but a shipped, tracked file.
+    """
+    mod = load_collect_module()
+    ws = _two_axis_workspace(tmp_path)
+    (ws / "tasks" / "hosts.csv").write_text(
+        "hostname,ip,platform\nSW1,10.0.0.9,ruijie_os\n")
+    (ws / "user_commands.csv").write_text(
+        "platform,command\nruijie_os,show version\nruijie_os,show interface status\n")
+    seen = _plan(mod, monkeypatch, tmp_path, [], ws=ws)
+    assert seen["commands"] == ["show version", "show interface status"]
+
+
+def test_a_row_the_library_already_has_is_not_collected_twice(tmp_path, monkeypatch):
+    mod = load_collect_module()
+    ws = _two_axis_workspace(tmp_path)
+    (ws / "tasks" / "hosts.csv").write_text(
+        "hostname,ip,platform\nR1,10.0.0.1,cisco_ios\n")
+    (ws / "user_commands.csv").write_text(
+        "platform,command\ncisco_ios,show version\n")
+    seen = _plan(mod, monkeypatch, tmp_path, [], ws=ws)
+    assert seen["commands"].count("show version") == 1
+
+
+def test_the_added_count_is_what_was_added_not_the_file_length(tmp_path, monkeypatch,
+                                                              caplog):
+    """One new row, one duplicate. Counting the file would claim two.
+
+    The first version did exactly that — it counted overlay rows present in the
+    final plan, so a row the *library* supplied was credited to the overlay.
+    """
+    mod = load_collect_module()
+    ws = _two_axis_workspace(tmp_path)
+    (ws / "tasks" / "hosts.csv").write_text(
+        "hostname,ip,platform\nR1,10.0.0.1,cisco_ios\n")
+    (ws / "user_commands.csv").write_text(
+        "platform,command\ncisco_ios,show version\ncisco_ios,show something new\n")
+    with caplog.at_level("INFO"):
+        _plan(mod, monkeypatch, tmp_path, [], ws=ws)
+    text = "\n".join(r.getMessage() for r in caplog.records)
+    assert "Added 1 command(s)" in text, text
+    assert "1 already in the library" in text, text
+
+
+def test_the_overlay_does_not_reach_a_task_you_wrote(tmp_path, monkeypatch):
+    """Same rule as exclusions: a task file is taken literally."""
+    mod = load_collect_module()
+    ws = _two_axis_workspace(tmp_path)
+    (ws / "user_commands.csv").write_text(
+        "platform,command\ncisco_ios,show my custom thing\n")
+    seen = _plan(mod, monkeypatch, tmp_path, ["--task", "site-a"], ws=ws)
+    assert seen["commands"] == ["show version"]
+
+
+def test_the_shipped_overlay_template_parses():
+    mod = load_collect_module()
+    template = ROOT / "user_commands.csv.example"
+    assert template.is_file()
+    rows = mod.load_user_commands(template)
+    assert rows, "the template parses to nothing"
+    # It must demonstrate a real addition, not a row the library already has.
+    for platform, cmds in rows.items():
+        lib = ROOT / "tasks" / "references" / f"{platform}.csv"
+        if not lib.is_file():
+            continue
+        existing = {r["command"].strip() for r in mod._rows(lib) if r.get("command")}
+        assert not (set(cmds) & existing), (
+            f"the example adds {set(cmds) & existing}, which the library already "
+            "lists — it demonstrates a no-op"
+        )

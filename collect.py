@@ -146,6 +146,12 @@ REFERENCES_DIR = Path("tasks") / "references"
 DEFAULT_INVENTORY = Path("tasks") / "hosts.csv"
 INVENTORY_TEMPLATE = Path("tasks") / "hosts.csv.example"
 
+#: Your own commands, added to the library sweep. A separate file because
+#: `tasks/references/` is shipped and tracked: editing it means `git pull` can
+#: conflict with your estate's additions, and a platform with no seeded file has
+#: nowhere to put them at all. This one is gitignored and merged on top.
+USER_COMMANDS = Path("user_commands.csv")
+
 
 def _rows(path: Path):
     """DictReader over a CSV, minus `#` comment lines.
@@ -194,6 +200,24 @@ def load_exclusions(path: Path) -> list[tuple[str, str, str]]:
     return rules
 
 
+def load_user_commands(path: Path) -> dict[str, list[str]]:
+    """platform -> [command], from `user_commands.csv`.
+
+    Order is preserved and duplicates of a library row are dropped, so adding a
+    command that turns out to be in the library already is a no-op rather than a
+    device answering it twice.
+    """
+    out: dict[str, list[str]] = {}
+    if not path.exists():
+        return out
+    for row in _rows(path):
+        platform = (row.get("platform") or "").strip().lower()
+        cmd = (row.get("command") or "").strip()
+        if platform and cmd:
+            out.setdefault(platform, []).append(cmd)
+    return out
+
+
 def excluded_class(cmd: str, platform: str,
                    rules: list[tuple[str, str, str]]) -> str:
     """The class excluding *cmd*, or "" — same prefix match as the blacklist."""
@@ -225,20 +249,28 @@ def is_blacklisted(cmd: str, platform: str, rules: list[tuple[str, str]]) -> tup
 def load_commands(commands_dir: Path, platform: str,
                   blacklist: list[tuple[str, str]],
                   exclusions: list[tuple[str, str, str]] | None = None,
-                  drop_classes: frozenset[str] = frozenset()) -> tuple[list[str], dict[str, int]]:
+                  drop_classes: frozenset[str] = frozenset(),
+                  user_commands: list[str] | None = None) -> tuple[list[str], dict[str, int]]:
     """Commands for a platform, minus the blacklist and any dropped classes.
 
-    Returns (commands, dropped_counts_by_class). The counts are reported rather
-    than logged away: a sweep that silently skips 20 commands looks identical to
-    a library that never had them.
+    Returns (commands, stats) where stats counts, by reason, what did not make it
+    in — plus ``"user commands added"`` for what did. Reported rather than logged
+    away: a sweep that silently skips 20 commands looks identical to a library that
+    never had them, and a count taken from the overlay *file* would credit it for
+    rows the library already supplied.
     """
     csv_path = commands_dir / f"{platform}.csv"
-    if not csv_path.exists():
+    rows = list(_rows(csv_path)) if csv_path.exists() else []
+    # Your own rows are appended, not merged into the file — and they are your
+    # explicit instruction, so the sweep's exclusions do not apply to them (the
+    # blacklist still does: never-run is never-run).
+    extra = [{"command": c, "_user": True} for c in (user_commands or [])]
+    if not rows and not extra:
         return [], {}
 
     commands: list[str] = []
     dropped: dict[str, int] = {}
-    for row in _rows(csv_path):
+    for row in rows + extra:
         cmd = (row.get("command") or "").strip()
         if not cmd:
             continue
@@ -247,12 +279,21 @@ def load_commands(commands_dir: Path, platform: str,
             log.debug("blacklist: %r blocked by rule %r", cmd, rule)
             dropped["blacklist"] = dropped.get("blacklist", 0) + 1
             continue
-        cls = excluded_class(cmd, platform, exclusions or [])
+        if cmd in commands:
+            # A row you added that the library already lists is a no-op, not a
+            # second collection of the same command.
+            if row.get("_user"):
+                dropped["already in the library"] = dropped.get(
+                    "already in the library", 0) + 1
+            continue
+        cls = "" if row.get("_user") else excluded_class(cmd, platform, exclusions or [])
         if cls and cls in drop_classes:
             log.debug("excluded (%s): %r", cls, cmd)
             dropped[cls] = dropped.get(cls, 0) + 1
             continue
         commands.append(cmd)
+        if row.get("_user"):
+            dropped["user commands added"] = dropped.get("user commands added", 0) + 1
     return commands, dropped
 
 
@@ -575,12 +616,20 @@ def main(argv: list[str] | None = None) -> int:
     # matching would take it anyway. (The README always said "broad sweep only";
     # the code applied it to every task until 2026-08-19.)
     exclusions = load_exclusions(Path("exclusions.csv")) if sweeping_the_library else []
+    # Same rule as exclusions: the overlay belongs to the library sweep. A task
+    # file is taken literally, so if you want these in a task, put them in it.
+    user_cmds = load_user_commands(USER_COMMANDS) if sweeping_the_library else {}
     # `interactive` always: a bare `ping` opens a dialog and the session waits for
     # input until the read timeout, per device, for nothing. `sensitive` only on
     # request — config bodies are most of what a bundle is worth.
     drop_classes = frozenset({"interactive"} | ({"sensitive"} if args.no_config else set()))
     needed = sorted({h["platform"] for h in hosts})
-    missing = [p for p in needed if not (cmds_dir / f"{p}.csv").exists()]
+    # A platform is covered when the source has a file for it *or* you have added
+    # commands for it. Without the second half, a platform the library never
+    # seeded could not be collected at all, which is the case the overlay exists
+    # for.
+    missing = [p for p in needed
+               if not (cmds_dir / f"{p}.csv").exists() and not user_cmds.get(p)]
     if missing:
         log.error("Missing command file(s) in %s: %s", cmds_dir, ", ".join(missing))
         if not sweeping_the_library:
@@ -595,11 +644,19 @@ def main(argv: list[str] | None = None) -> int:
         p = h["platform"]
         if p not in cmd_cache:
             cmd_cache[p], dropped = load_commands(
-                cmds_dir, p, blacklist, exclusions, drop_classes)
+                cmds_dir, p, blacklist, exclusions, drop_classes,
+                user_commands=user_cmds.get(p))
             for cls, n in dropped.items():
                 dropped_total[cls] = dropped_total.get(cls, 0) + n
         h["_commands"] = cmd_cache[p]
 
+    # Counted from the plans, not from the file: rows that duplicate a library
+    # command add nothing, and reporting the file's row count would overstate it.
+    if user_cmds:
+        added = dropped_total.pop("user commands added", 0)
+        duplicate = dropped_total.pop("already in the library", 0)
+        log.info("Added %d command(s) from %s%s", added, USER_COMMANDS,
+                 f" ({duplicate} already in the library)" if duplicate else "")
     if dropped_total:
         log.info("Excluded: %s", ", ".join(
             f"{n} {cls}" for cls, n in sorted(dropped_total.items())))

@@ -183,6 +183,7 @@ olav-collector/
 ├── credentials.env          # DEFAULT_USERNAME / DEFAULT_PASSWORD / DEFAULT_SECRET
 ├── blacklist.csv            # never run these — every task, no exceptions
 ├── exclusions.csv           # broad sweep only: interactive + sensitive classes
+├── user_commands.csv.example # copy to user_commands.csv — your own additions
 ├── tasks/
 │   ├── hosts.csv.example    # copy to tasks/hosts.csv — the default sweep's device list
 │   ├── references/          # the command library — what the default sweep reads
@@ -242,9 +243,46 @@ python collect.py --task olav-default          # the small OLAV-derived set
 python collect.py --task site-a --all-commands # those devices, everything
 ```
 
-`tasks/references/` is a plain command library, seeded once from the
-ntc-templates index. The collector does not know what a template is — **add a row
-and it gets collected**, whether anything can parse it yet or not.
+`tasks/references/` is a plain command library, seeded once from the ntc-templates
+index. That is where the list came from, not a rule the collector enforces: it never
+consults ntc-templates, nothing regenerates the files, and **a command with no
+template anywhere still gets collected** — unparsed output lands in
+`raw_output_store`, which is what the learner works from.
+
+So `--all-commands` means "every row in `tasks/references/<platform>.csv`", not
+"everything ntc-templates supports". As shipped those are the same set minus the
+exclusions below; after you edit it, yours is the one that counts.
+
+## Adding your own commands — `user_commands.csv`
+
+```bash
+cp user_commands.csv.example user_commands.csv
+```
+
+```csv
+platform,command,note
+cisco_ios,show ip nat statistics,NAT counters for the migration audit
+juniper_junos,show security policies hit-count,SRX policy usage
+```
+
+A separate file rather than editing the library, for two reasons: `tasks/references/`
+is shipped and tracked, so your estate's additions would collide with a `git pull`;
+and a platform the library never seeded has nowhere to put them at all. This file is
+gitignored and merged on top.
+
+| | |
+|---|---|
+| **when it applies** | the library sweep — a bare `collect.py`, or `--task X --all-commands` |
+| **when it does not** | a task's own `<platform>.csv`, which is taken literally. Add them there too if you want them in a narrow task. |
+| **exclusions** | not applied — your row is an explicit instruction. The blacklist still is: never-run is never-run. |
+| **duplicates** | a command the library already lists is a no-op, not a second collection |
+| **unseeded platforms** | a platform with only overlay rows works; you do not need a `<platform>.csv` at all |
+
+The run says what it did, counted from the plan rather than the file:
+
+```
+Added 1 command(s) from user_commands.csv (1 already in the library)
+```
 
 ## Exclusions — `exclusions.csv`
 
@@ -286,7 +324,8 @@ python collect.py [OPTIONS]
 
   --task            Task profile name (loads tasks/<name>/hosts.csv + tasks/<name>/<platform>.csv)
   --all-commands    Use the whole tasks/references/ library instead of the task's
-                    own command list  (alias: --all; implied with no --task)
+                    own command list  (alias: --all; implied with no --task).
+                    user_commands.csv is merged in when this is the source.
   --list-tasks      List available task profiles under tasks/ and exit
   --inventory       CSV inventory file  (default: tasks/hosts.csv, or
                     tasks/<task>/hosts.csv with --task)
